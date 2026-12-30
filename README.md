@@ -21,3 +21,5 @@
 - `index.html`을 브라우저에서 바로 열면 5개 실험을 모두 탐색할 수 있습니다.
 - 기록 데이터(02·03·05번)는 사용 중인 브라우저의 `localStorage`에만 저장됩니다.
 - GitHub 저장소 설정에서 **Settings → Pages → Deploy from a branch (`main` / `/ (root)`)**를 켜면 웹사이트 주소로도 바로 열 수 있습니다.
+
+Test
