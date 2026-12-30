@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 불확실성 시뮬레이터 — 의사결정 실험실</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="container">
+    <section class="page-header">
+      <span class="eyebrow">LAB 04 · Monte Carlo Simulation</span>
+      <h1>불확실성(몬테카를로) 시뮬레이터</h1>
+      <p>
+        두 선택지를 평균값 하나로 비교하면 놓치기 쉬운 <strong>분산과 꼬리 위험(극단적 사건)</strong>을 드러냅니다.
+        똑같은 조건으로 수천 번 실행해서 최악·중앙·최선 분포를 겹쳐 비교해보세요.
+      </p>
+    </section>
+
+    <section class="card" style="margin-bottom: 16px;">
+      <div class="row-between">
+        <div class="row">
+          <strong style="font-size: 0.86rem;">시나리오 프리셋</strong>
+          <button class="btn btn-sm" data-preset="career" type="button">안정형 vs 하이리스크형</button>
+          <button class="btn btn-sm" data-preset="schedule" type="button">프로젝트 일정 비교</button>
+          <button class="btn btn-sm" data-preset="invest" type="button">분산 투자 vs 집중 투자</button>
+        </div>
+        <div class="row">
+          <label for="trials" style="font-size:0.82rem;font-weight:600;">시행 횟수</label>
+          <select id="trials" style="width:auto;">
+            <option value="500">500회</option>
+            <option value="2000">2,000회</option>
+            <option value="5000" selected>5,000회</option>
+            <option value="10000">10,000회</option>
+          </select>
+          <button class="btn btn-primary btn-sm" id="runBtn" type="button">다시 시뮬레이션</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="grid-2" style="margin-bottom: 16px;">
+      <div class="card stack" style="gap: 10px; border-top: 3px solid var(--accent);">
+        <div class="field">
+          <label for="aName">선택지 A 이름</label>
+          <input type="text" id="aName" value="A. 안정적 선택" />
+        </div>
+        <div class="grid-2" style="gap: 8px;">
+          <div class="field">
+            <label for="aMean">평균 (기대값)</label>
+            <input type="number" id="aMean" value="50" step="1" />
+          </div>
+          <div class="field">
+            <label for="aStd">흔들림 (표준편차)</label>
+            <input type="number" id="aStd" value="10" min="0" step="1" />
+          </div>
+        </div>
+        <div class="grid-2" style="gap: 8px;">
+          <div class="field">
+            <label for="aDownProb">나쁜 돌발 확률 (%)</label>
+            <input type="number" id="aDownProb" value="5" min="0" max="50" />
+          </div>
+          <div class="field">
+            <label for="aDownImpact">나쁜 돌발 충격</label>
+            <input type="number" id="aDownImpact" value="-25" step="1" />
+          </div>
+        </div>
+        <div class="grid-2" style="gap: 8px;">
+          <div class="field">
+            <label for="aUpProb">좋은 돌발 확률 (%)</label>
+            <input type="number" id="aUpProb" value="5" min="0" max="50" />
+          </div>
+          <div class="field">
+            <label for="aUpImpact">좋은 돌발 보너스</label>
+            <input type="number" id="aUpImpact" value="20" step="1" />
+          </div>
+        </div>
+      </div>
+
+      <div class="card stack" style="gap: 10px; border-top: 3px solid var(--teal);">
+        <div class="field">
+          <label for="bName">선택지 B 이름</label>
+          <input type="text" id="bName" value="B. 하이리스크 도전" />
+        </div>
+        <div class="grid-2" style="gap: 8px;">
+          <div class="field">
+            <label for="bMean">평균 (기대값)</label>
+            <input type="number" id="bMean" value="58" step="1" />
+          </div>
+          <div class="field">
+            <label for="bStd">흔들림 (표준편차)</label>
+            <input type="number" id="bStd" value="28" min="0" step="1" />
+          </div>
+        </div>
+        <div class="grid-2" style="gap: 8px;">
+          <div class="field">
+            <label for="bDownProb">나쁜 돌발 확률 (%)</label>
+            <input type="number" id="bDownProb" value="14" min="0" max="50" />
+          </div>
+          <div class="field">
+            <label for="bDownImpact">나쁜 돌발 충격</label>
+            <input type="number" id="bDownImpact" value="-55" step="1" />
+          </div>
+        </div>
+        <div class="grid-2" style="gap: 8px;">
+          <div class="field">
+            <label for="bUpProb">좋은 돌발 확률 (%)</label>
+            <input type="number" id="bUpProb" value="15" min="0" max="50" />
+          </div>
+          <div class="field">
+            <label for="bUpImpact">좋은 돌발 보너스</label>
+            <input type="number" id="bUpImpact" value="60" step="1" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" style="margin-bottom: 16px;">
+      <div class="row-between" style="margin-bottom: 10px;">
+        <h2 class="card-title" style="margin: 0;">결과 분포 비교 (히스토그램)</h2>
+        <div class="row" style="gap: 10px;">
+          <label style="font-size:0.82rem;font-weight:600;display:flex;align-items:center;gap:6px;">
+            목표 기준선
+            <input type="number" id="targetVal" value="40" style="width:82px;padding:4px 8px;" />
+          </label>
+          <label style="font-size:0.82rem;font-weight:600;display:flex;align-items:center;gap:6px;">
+            단위
+            <input type="text" id="unitLabel" value="점" style="width:64px;padding:4px 8px;" />
+          </label>
+        </div>
+      </div>
+      <div class="row" style="margin-bottom: 8px; gap: 14px; font-size: 0.82rem;">
+        <span style="display:inline-flex;align-items:center;gap:6px;">
+          <span style="width:12px;height:12px;border-radius:3px;background:rgba(44,76,126,0.55);"></span>
+          <span id="legendA">A</span>
+        </span>
+        <span style="display:inline-flex;align-items:center;gap:6px;">
+          <span style="width:12px;height:12px;border-radius:3px;background:rgba(29,122,110,0.5);"></span>
+          <span id="legendB">B</span>
+        </span>
+        <span style="display:inline-flex;align-items:center;gap:6px;">
+          <span style="width:16px;border-top:2px dashed #b83b4a;"></span>
+          목표 기준선
+        </span>
+      </div>
+      <div class="chart-box" id="histChart"></div>
+    </section>
+
+    <section class="grid-2" style="margin-bottom: 16px;">
+      <div class="card">
+        <h2 class="card-title">핵심 지표 비교</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>지표</th>
+                <th class="num" id="colA">A</th>
+                <th class="num" id="colB">B</th>
+              </tr>
+            </thead>
+            <tbody id="metricsBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card stack" style="justify-content: space-between;">
+        <div>
+          <h2 class="card-title">직접 대결 결과</h2>
+          <div class="stat" style="margin-bottom: 12px;">
+            <div class="stat-label">무작위로 1번씩 뽑았을 때 승률</div>
+            <div class="stat-value" id="winRateVal">—</div>
+            <div class="stat-sub" id="winRateSub">—</div>
+          </div>
+          <div style="height: 14px; border-radius: 999px; overflow: hidden; display: flex; background: #efede8;">
+            <div id="winBarA" style="background: var(--accent); transition: width 0.25s;"></div>
+            <div id="winBarB" style="background: var(--teal); transition: width 0.25s;"></div>
+          </div>
+        </div>
+        <div class="insight" id="insightBox"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="common.js"></script>
+  <script>
+    renderNav('monte');
+
+    const PRESETS = {
+      career: {
+        aName: 'A. 안정적 선택', aMean: 50, aStd: 10, aDownProb: 5, aDownImpact: -25, aUpProb: 5, aUpImpact: 20,
+        bName: 'B. 하이리스크 도전', bMean: 58, bStd: 28, bDownProb: 14, bDownImpact: -55, bUpProb: 15, bUpImpact: 60,
+        targetVal: 40, unitLabel: '점',
+      },
+      schedule: {
+        aName: 'A. 검증된 방식 (안정)', aMean: 16, aStd: 2, aDownProb: 8, aDownImpact: 5, aUpProb: 5, aUpImpact: -3,
+        bName: 'B. 새로운 방식 (빠름?)', bMean: 12, bStd: 4, bDownProb: 22, bDownImpact: 14, bUpProb: 10, bUpImpact: -4,
+        targetVal: 18, unitLabel: '일',
+      },
+      invest: {
+        aName: 'A. 분산 포트폴리오', aMean: 8, aStd: 12, aDownProb: 6, aDownImpact: -22, aUpProb: 5, aUpImpact: 18,
+        bName: 'B. 집중 고변동 자산', bMean: 13, bStd: 32, bDownProb: 15, bDownImpact: -45, bUpProb: 16, bUpImpact: 55,
+        targetVal: 0, unitLabel: '%',
+      },
+    };
+
+    const FIELDS = ['aName','aMean','aStd','aDownProb','aDownImpact','aUpProb','aUpImpact','bName','bMean','bStd','bDownProb','bDownImpact','bUpProb','bUpImpact','targetVal','unitLabel'];
+
+    document.querySelectorAll('button[data-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const p = PRESETS[btn.dataset.preset];
+        FIELDS.forEach((id) => {
+          document.getElementById(id).value = p[id];
+        });
+        runSim();
+      });
+    });
+
+    FIELDS.forEach((id) => {
+      document.getElementById(id).addEventListener('change', runSim);
+    });
+    document.getElementById('trials').addEventListener('change', runSim);
+    document.getElementById('runBtn').addEventListener('click', runSim);
+
+    function randNormal() {
+      let u = 0;
+      let v = 0;
+      while (u === 0) u = Math.random();
+      while (v === 0) v = Math.random();
+      return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+    }
+
+    function sampleOption(cfg) {
+      let x = cfg.mean + randNormal() * cfg.std;
+      if (Math.random() < cfg.downProb / 100) x += cfg.downImpact;
+      if (Math.random() < cfg.upProb / 100) x += cfg.upImpact;
+      return x;
+    }
+
+    function percentile(sorted, p) {
+      const idx = Math.min(sorted.length - 1, Math.max(0, Math.floor((sorted.length - 1) * p)));
+      return sorted[idx];
+    }
+
+    function summarize(arr, target) {
+      const sorted = arr.slice().sort((a, b) => a - b);
+      const mean = arr.reduce((s, x) => s + x, 0) / arr.length;
+      const variance = arr.reduce((s, x) => s + (x - mean) * (x - mean), 0) / arr.length;
+      return {
+        mean,
+        std: Math.sqrt(variance),
+        p10: percentile(sorted, 0.1),
+        p50: percentile(sorted, 0.5),
+        p90: percentile(sorted, 0.9),
+        belowZero: (arr.filter((x) => x < 0).length / arr.length) * 100,
+        aboveTarget: (arr.filter((x) => x >= target).length / arr.length) * 100,
+        min: sorted[0],
+        max: sorted[sorted.length - 1],
+      };
+    }
+
+    function runSim() {
+      const trials = Number(document.getElementById('trials').value);
+      const target = Number(document.getElementById('targetVal').value);
+      const unit = document.getElementById('unitLabel').value.trim();
+
+      const cfgA = {
+        name: document.getElementById('aName').value.trim() || 'A',
+        mean: Number(document.getElementById('aMean').value),
+        std: Math.max(0, Number(document.getElementById('aStd').value)),
+        downProb: Math.max(0, Number(document.getElementById('aDownProb').value)),
+        downImpact: Number(document.getElementById('aDownImpact').value),
+        upProb: Math.max(0, Number(document.getElementById('aUpProb').value)),
+        upImpact: Number(document.getElementById('aUpImpact').value),
+      };
+      const cfgB = {
+        name: document.getElementById('bName').value.trim() || 'B',
+        mean: Number(document.getElementById('bMean').value),
+        std: Math.max(0, Number(document.getElementById('bStd').value)),
+        downProb: Math.max(0, Number(document.getElementById('bDownProb').value)),
+        downImpact: Number(document.getElementById('bDownImpact').value),
+        upProb: Math.max(0, Number(document.getElementById('bUpProb').value)),
+        upImpact: Number(document.getElementById('bUpImpact').value),
+      };
+
+      const resA = [];
+      const resB = [];
+      let bWins = 0;
+      for (let i = 0; i < trials; i++) {
+        const a = sampleOption(cfgA);
+        const b = sampleOption(cfgB);
+        resA.push(a);
+        resB.push(b);
+        if (b > a) bWins++;
+      }
+
+      const stA = summarize(resA, target);
+      const stB = summarize(resB, target);
+      const fmt = (v) => `${v.toFixed(1)}${unit}`;
+
+      document.getElementById('legendA').textContent = cfgA.name;
+      document.getElementById('legendB').textContent = cfgB.name;
+      document.getElementById('colA').textContent = cfgA.name;
+      document.getElementById('colB').textContent = cfgB.name;
+
+      document.getElementById('metricsBody').innerHTML = `
+        <tr><td>평균 (기댓값)</td><td class="num"><strong>${fmt(stA.mean)}</strong></td><td class="num"><strong>${fmt(stB.mean)}</strong></td></tr>
+        <tr><td>중앙값 (P50)</td><td class="num">${fmt(stA.p50)}</td><td class="num">${fmt(stB.p50)}</td></tr>
+        <tr><td>하위 10% (P10)</td><td class="num">${fmt(stA.p10)}</td><td class="num">${fmt(stB.p10)}</td></tr>
+        <tr><td>상위 10% (P90)</td><td class="num">${fmt(stA.p90)}</td><td class="num">${fmt(stB.p90)}</td></tr>
+        <tr><td>표준편차 (흔들림)</td><td class="num">${fmt(stA.std)}</td><td class="num">${fmt(stB.std)}</td></tr>
+        <tr><td>기준선(${fmt(target)}) 이상 확률</td><td class="num">${stA.aboveTarget.toFixed(1)}%</td><td class="num">${stB.aboveTarget.toFixed(1)}%</td></tr>
+        <tr><td>0 미만(손실) 확률</td><td class="num">${stA.belowZero.toFixed(1)}%</td><td class="num">${stB.belowZero.toFixed(1)}%</td></tr>
+      `;
+
+      const bWinPct = (bWins / trials) * 100;
+      const aWinPct = 100 - bWinPct;
+      document.getElementById('winRateVal').textContent = `B가 ${bWinPct.toFixed(1)}% 우세`;
+      document.getElementById('winRateSub').textContent = `${cfgA.name} ${aWinPct.toFixed(1)}% vs ${cfgB.name} ${bWinPct.toFixed(1)}% (${trials.toLocaleString()}회 비교)`;
+      document.getElementById('winBarA').style.width = `${aWinPct}%`;
+      document.getElementById('winBarB').style.width = `${bWinPct}%`;
+
+      const higherMean = stB.mean >= stA.mean ? cfgB.name : cfgA.name;
+      const saferTail = stA.p10 >= stB.p10 ? cfgA.name : cfgB.name;
+      document.getElementById('insightBox').innerHTML = `
+        <strong>해석 포인트:</strong>
+        기댓값(평균)만 보면 <strong>${escapeHtml(higherMean)}</strong>이 앞서지만,
+        하위 10% 최악 구간(P10)을 버티는 쪽은 <strong>${escapeHtml(saferTail)}</strong>입니다.
+        ${higherMean !== saferTail ? '즉, <strong>평균 vs 최악의 시나리오</strong> 사이의 트레이드오프가 뚜렷합니다. 한 번 망하면 회복하기 힘든 결정이라면 P10과 손실 확률을 먼저 보세요.' : '이 조건에서는 평균과 하방 안정성 모두 같은 쪽이 유리합니다.'}
+      `;
+
+      renderHistogram(resA, resB, stA, stB, target, unit);
+    }
+
+    function renderHistogram(resA, resB, stA, stB, target, unit) {
+      const box = document.getElementById('histChart');
+      const W = 760;
+      const H = 280;
+      const pad = { top: 20, right: 20, bottom: 38, left: 48 };
+      const cw = W - pad.left - pad.right;
+      const ch = H - pad.top - pad.bottom;
+
+      const minX = Math.min(stA.min, stB.min, target);
+      const maxX = Math.max(stA.max, stB.max, target);
+      const span = Math.max(1e-6, maxX - minX);
+      const bins = 36;
+      const binW = span / bins;
+
+      const countsA = Array(bins).fill(0);
+      const countsB = Array(bins).fill(0);
+      resA.forEach((v) => {
+        const i = Math.min(bins - 1, Math.max(0, Math.floor((v - minX) / binW)));
+        countsA[i]++;
+      });
+      resB.forEach((v) => {
+        const i = Math.min(bins - 1, Math.max(0, Math.floor((v - minX) / binW)));
+        countsB[i]++;
+      });
+
+      const maxC = Math.max(...countsA, ...countsB, 1);
+      const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}` });
+
+      [0, 0.25, 0.5, 0.75, 1].forEach((t) => {
+        const y = pad.top + ch * (1 - t);
+        svg.appendChild(svgEl('line', { x1: pad.left, y1: y, x2: W - pad.right, y2: y, stroke: '#ece9e2' }));
+        const pct = ((t * maxC) / resA.length) * 100;
+        svg.appendChild(svgEl('text', { x: pad.left - 8, y: y + 4, 'text-anchor': 'end', 'font-size': 10, fill: '#757582' }, `${pct.toFixed(1)}%`));
+      });
+
+      const barPx = cw / bins;
+      for (let i = 0; i < bins; i++) {
+        const x = pad.left + i * barPx;
+        const hA = (countsA[i] / maxC) * ch;
+        const hB = (countsB[i] / maxC) * ch;
+        svg.appendChild(svgEl('rect', { x, y: pad.top + ch - hA, width: Math.max(1, barPx - 1), height: hA, fill: 'rgba(44,76,126,0.52)' }));
+        svg.appendChild(svgEl('rect', { x, y: pad.top + ch - hB, width: Math.max(1, barPx - 1), height: hB, fill: 'rgba(29,122,110,0.46)' }));
+      }
+
+      // Target line
+      const tx = pad.left + ((target - minX) / span) * cw;
+      svg.appendChild(svgEl('line', { x1: tx, y1: pad.top, x2: tx, y2: pad.top + ch, stroke: '#b83b4a', 'stroke-width': 2, 'stroke-dasharray': '5 4' }));
+      svg.appendChild(svgEl('text', { x: tx, y: pad.top - 5, 'text-anchor': 'middle', 'font-size': 10, fill: '#b83b4a', 'font-weight': 700 }, `기준 ${target}${unit}`));
+
+      // Mean lines
+      const ax = pad.left + ((stA.mean - minX) / span) * cw;
+      const bx = pad.left + ((stB.mean - minX) / span) * cw;
+      svg.appendChild(svgEl('line', { x1: ax, y1: pad.top, x2: ax, y2: pad.top + ch, stroke: '#2c4c7e', 'stroke-width': 1.5, 'stroke-dasharray': '2 2' }));
+      svg.appendChild(svgEl('line', { x1: bx, y1: pad.top, x2: bx, y2: pad.top + ch, stroke: '#1d7a6e', 'stroke-width': 1.5, 'stroke-dasharray': '2 2' }));
+
+      // X ticks
+      for (let t = 0; t <= 5; t++) {
+        const val = minX + (span * t) / 5;
+        const x = pad.left + (cw * t) / 5;
+        svg.appendChild(svgEl('text', { x, y: H - 14, 'text-anchor': 'middle', 'font-size': 11, fill: '#757582' }, `${val.toFixed(0)}${unit}`));
+      }
+
+      box.innerHTML = '';
+      box.appendChild(svg);
+    }
+
+    runSim();
+  </script>
+</body>
+</html>

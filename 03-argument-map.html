@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 논증 지도 분석기 — 의사결정 실험실</title>
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    .tree-root { display: flex; flex-direction: column; gap: 12px; }
+    .tree-children {
+      margin-left: 26px;
+      padding-left: 16px;
+      border-left: 2px solid var(--border-strong);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .arg-node {
+      border: 1.5px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 11px 13px;
+      background: #fff;
+      cursor: pointer;
+      transition: box-shadow 0.14s, transform 0.08s;
+    }
+    .arg-node:hover { box-shadow: 0 4px 12px rgba(20, 20, 30, 0.06); }
+    .arg-node.selected { outline: 2.5px solid var(--ink); outline-offset: 1px; }
+    .node-claim { border-color: var(--ink); background: #f9f8f4; }
+    .node-premise { border-left: 4px solid var(--accent); }
+    .node-evidence { border-left: 4px solid var(--teal); }
+    .node-rebuttal { border-left: 4px solid var(--rose); background: #fffafb; }
+    .node-assumption { border-style: dashed; border-color: var(--amber); background: #fffcf7; }
+    .tag-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      border: 1px solid var(--border-strong);
+      background: #fff;
+      cursor: pointer;
+      user-select: none;
+    }
+    .tag-chip.active {
+      background: var(--rose-soft);
+      border-color: var(--rose);
+      color: var(--rose);
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <section class="page-header">
+      <span class="eyebrow">LAB 03 · Argument Mapping</span>
+      <h1>논증 지도(Argument Map) 분석기</h1>
+      <p>
+        사설, 토론, 혹은 내 머릿속 고민을 <strong>주장 · 전제 · 근거 · 반론 · 숨은 가정</strong>으로 분해합니다.
+        그럴듯한 문장에서 <strong>숨은 가정</strong>과 <strong>논리적 비약</strong>을 찾아내는 연습에 딱 맞는 도구입니다.
+      </p>
+    </section>
+
+    <section class="card" style="margin-bottom: 16px;">
+      <div class="row-between">
+        <div class="row">
+          <strong style="font-size: 0.86rem;">예시 / 내 지도 선택</strong>
+          <select id="presetSelect" style="width: auto; min-width: 240px;"></select>
+          <button class="btn btn-sm" id="newMapBtn" type="button">+ 새 논증 시작</button>
+        </div>
+        <div class="row">
+          <button class="btn btn-sm" id="exportBtn" type="button">JSON 내보내기</button>
+          <label class="btn btn-sm" style="cursor:pointer;">
+            JSON 불러오기
+            <input type="file" id="importInput" accept="application/json" style="display:none;" />
+          </label>
+          <button class="btn btn-sm btn-danger" id="resetBtn" type="button">예시로 초기화</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="layout-sidebar">
+      <aside class="card stack" id="editorPanel">
+        <div class="row-between">
+          <h2 class="card-title" style="margin: 0;">선택된 노드 편집</h2>
+          <span class="badge badge-neutral" id="editTypeBadge">—</span>
+        </div>
+
+        <div class="field">
+          <label for="nodeType">노드 종류</label>
+          <select id="nodeType">
+            <option value="claim">핵심 주장 (Claim)</option>
+            <option value="premise">전제 · 이유 (Premise)</option>
+            <option value="evidence">근거 · 사례 (Evidence)</option>
+            <option value="rebuttal">반론 · 약점 (Rebuttal)</option>
+            <option value="assumption">숨은 가정 (Assumption)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="nodeText">내용</label>
+          <textarea id="nodeText" rows="3" placeholder="이 노드의 문장을 입력하세요."></textarea>
+        </div>
+
+        <div class="field">
+          <label for="nodeStrength">설득력 점수 <span class="val" id="strengthVal">3 / 5</span></label>
+          <input type="range" id="nodeStrength" min="1" max="5" value="3" />
+        </div>
+
+        <div class="field">
+          <label>논리적 오류 / 주의 태그</label>
+          <div class="row" id="fallacyChips" style="gap: 5px;"></div>
+        </div>
+
+        <hr class="divider" style="margin: 2px 0;" />
+
+        <div>
+          <strong style="font-size: 0.83rem; display: block; margin-bottom: 7px;">이 노드 아래에 추가</strong>
+          <div class="grid-2" style="gap: 6px;">
+            <button class="btn btn-sm" data-add="premise" type="button">+ 전제 · 이유</button>
+            <button class="btn btn-sm" data-add="evidence" type="button">+ 근거 · 사례</button>
+            <button class="btn btn-sm" data-add="rebuttal" type="button">+ 반론 · 약점</button>
+            <button class="btn btn-sm" data-add="assumption" type="button">+ 숨은 가정</button>
+          </div>
+        </div>
+
+        <button class="btn btn-sm btn-danger" id="deleteNodeBtn" type="button">선택 노드 삭제 (하위 포함)</button>
+      </aside>
+
+      <div class="stack">
+        <section class="card">
+          <div class="row-between" style="margin-bottom: 10px;">
+            <h2 class="card-title" style="margin: 0;">논증 트리</h2>
+            <div class="row" style="gap: 5px;">
+              <span class="badge badge-neutral">주장</span>
+              <span class="badge badge-accent">전제</span>
+              <span class="badge badge-teal">근거</span>
+              <span class="badge badge-rose">반론</span>
+              <span class="badge badge-amber">숨은 가정</span>
+            </div>
+          </div>
+          <p class="card-subtitle">아무 노드를 클릭해 왼쪽에서 수정하거나 하위 노드를 붙이세요.</p>
+          <div class="tree-root" id="treeContainer"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-title">
+            <span>논리 구조 점검 리포트</span>
+            <span class="badge badge-violet" id="balanceBadge">—</span>
+          </div>
+          <div class="grid-4" id="summaryStats" style="margin-bottom: 14px;"></div>
+          <div style="margin-bottom: 14px;">
+            <div class="row-between" style="font-size: 0.8rem; margin-bottom: 5px;">
+              <span>지지 강도 (전제+근거)</span>
+              <span>반론 강도 (반론+오류 경고)</span>
+            </div>
+            <div style="height: 12px; border-radius: 999px; overflow: hidden; display: flex; background: #efede8;">
+              <div id="supportBar" style="background: var(--teal); transition: width 0.25s;"></div>
+              <div id="rebutBar" style="background: var(--rose); transition: width 0.25s;"></div>
+            </div>
+          </div>
+          <div class="insight" id="checklistBox"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <script src="common.js"></script>
+  <script>
+    renderNav('argument');
+
+    const STORAGE_KEY = 'decision-lab-argument-v1';
+    const TYPE_META = {
+      claim: { label: '핵심 주장', badge: 'badge-neutral' },
+      premise: { label: '전제 · 이유', badge: 'badge-accent' },
+      evidence: { label: '근거 · 사례', badge: 'badge-teal' },
+      rebuttal: { label: '반론 · 약점', badge: 'badge-rose' },
+      assumption: { label: '숨은 가정', badge: 'badge-amber' },
+    };
+    const FALLACIES = [
+      '성급한 일반화',
+      '허수아비 오류',
+      '인과 혼동',
+      '거짓 이분법',
+      '권위에의 호소',
+      '순환 논리',
+      '확증 편향',
+      '미끄러운 경사길',
+    ];
+
+    const PRESETS = [
+      {
+        id: 'four-day',
+        title: '예시 1 · 주 4일제를 도입해야 한다',
+        root: {
+          id: 'n1',
+          type: 'claim',
+          text: '우리 사회는 주 4일 근무제를 단계적으로 도입해야 한다.',
+          strength: 4,
+          tags: [],
+          children: [
+            {
+              id: 'n2',
+              type: 'premise',
+              text: '근무 시간이 줄어들면 직원 피로가 낮아져 시간당 집중도와 생산성이 올라간다.',
+              strength: 4,
+              tags: [],
+              children: [
+                {
+                  id: 'n3',
+                  type: 'evidence',
+                  text: '영국·아이슬란드 등 일부 기업 실험에서 주 4일제 후 매출이 유지되거나 소폭 상승했다.',
+                  strength: 3,
+                  tags: ['성급한 일반화'],
+                  children: [],
+                },
+                {
+                  id: 'n4',
+                  type: 'assumption',
+                  text: '지식노동 실험의 결과가 제조업·대면 서비스업에도 동일하게 적용된다.',
+                  strength: 2,
+                  tags: [],
+                  children: [],
+                },
+              ],
+            },
+            {
+              id: 'n5',
+              type: 'rebuttal',
+              text: '중소기업이나 인력이 부족한 현장 업종은 동일 임금 시 인건비 부담이 급증할 수 있다.',
+              strength: 4,
+              tags: [],
+              children: [
+                {
+                  id: 'n6',
+                  type: 'premise',
+                  text: '그래서 일괄 의무화보다 업종별·규모별 단계적 도입과 인센티브를 병행해야 한다.',
+                  strength: 3,
+                  tags: [],
+                  children: [],
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        id: 'side-project',
+        title: '예시 2 · 새 사이드 프로젝트를 지금 시작할까?',
+        root: {
+          id: 'p1',
+          type: 'claim',
+          text: '이번 달 안에 새 사이드 프로젝트를 시작해 4주간 프로토타입을 만든다.',
+          strength: 3,
+          tags: [],
+          children: [
+            {
+              id: 'p2',
+              type: 'premise',
+              text: '머리속으로만 고민할 때보다 직접 만들어보면 내 취향과 역량이 빠르게 검증된다.',
+              strength: 5,
+              tags: [],
+              children: [],
+            },
+            {
+              id: 'p3',
+              type: 'rebuttal',
+              text: '최근 저녁 시간이 부족해서 중간에 흐지부지될 가능성이 크다.',
+              strength: 4,
+              tags: [],
+              children: [
+                {
+                  id: 'p4',
+                  type: 'assumption',
+                  text: '완성하지 못하면 실패로 끝난다는 전제가 깔려 있다 (부분 경험만 해도 목적 달성일 수 있음).',
+                  strength: 3,
+                  tags: ['거짓 이분법'],
+                  children: [],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ];
+
+    function deepClone(x) {
+      return JSON.parse(JSON.stringify(x));
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch {}
+      return { maps: deepClone(PRESETS), currentId: PRESETS[0].id };
+    }
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    let state = loadState();
+    let selectedId = getCurrentMap().root.id;
+
+    function getCurrentMap() {
+      return state.maps.find((m) => m.id === state.currentId) || state.maps[0];
+    }
+
+    function findNode(node, id, parent = null) {
+      if (node.id === id) return { node, parent };
+      for (const child of node.children) {
+        const found = findNode(child, id, node);
+        if (found) return found;
+      }
+      return null;
+    }
+
+    function collectNodes(node, out = []) {
+      out.push(node);
+      node.children.forEach((c) => collectNodes(c, out));
+      return out;
+    }
+
+    const presetSelect = document.getElementById('presetSelect');
+    const nodeTypeEl = document.getElementById('nodeType');
+    const nodeTextEl = document.getElementById('nodeText');
+    const nodeStrengthEl = document.getElementById('nodeStrength');
+    const strengthValEl = document.getElementById('strengthVal');
+    const fallacyChipsEl = document.getElementById('fallacyChips');
+
+    function renderPresetSelect() {
+      presetSelect.innerHTML = state.maps
+        .map(
+          (m) =>
+            `<option value="${m.id}" ${m.id === state.currentId ? 'selected' : ''}>${escapeHtml(m.title)}</option>`
+        )
+        .join('');
+    }
+
+    presetSelect.addEventListener('change', () => {
+      state.currentId = presetSelect.value;
+      selectedId = getCurrentMap().root.id;
+      saveState();
+      render();
+    });
+
+    document.getElementById('newMapBtn').addEventListener('click', () => {
+      const title = prompt('새 논증 지도의 제목을 입력하세요:', '내 고민 분석');
+      if (!title || !title.trim()) return;
+      const newMap = {
+        id: 'm' + Date.now(),
+        title: title.trim(),
+        root: {
+          id: 'n' + Date.now(),
+          type: 'claim',
+          text: title.trim(),
+          strength: 3,
+          tags: [],
+          children: [],
+        },
+      };
+      state.maps.push(newMap);
+      state.currentId = newMap.id;
+      selectedId = newMap.root.id;
+      saveState();
+      render();
+      toast('새 논증 지도를 만들었습니다.');
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', () => {
+      if (!confirm('기본 예시 2개로 초기화할까요?')) return;
+      state = { maps: deepClone(PRESETS), currentId: PRESETS[0].id };
+      selectedId = getCurrentMap().root.id;
+      saveState();
+      render();
+      toast('예시 데이터로 초기화했습니다.');
+    });
+
+    document.getElementById('exportBtn').addEventListener('click', () => {
+      downloadJson('argument-maps.json', state);
+      toast('JSON 파일로 내보냈습니다.');
+    });
+
+    document.getElementById('importInput').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result));
+          if (!parsed.maps || !Array.isArray(parsed.maps) || parsed.maps.length === 0) throw new Error();
+          state = parsed;
+          selectedId = getCurrentMap().root.id;
+          saveState();
+          render();
+          toast('논증 지도를 불러왔습니다.');
+        } catch {
+          toast('올바른 논증 지도 JSON이 아닙니다.');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    });
+
+    function getSelected() {
+      return findNode(getCurrentMap().root, selectedId) || { node: getCurrentMap().root, parent: null };
+    }
+
+    nodeTypeEl.addEventListener('change', () => {
+      const { node } = getSelected();
+      node.type = nodeTypeEl.value;
+      saveState();
+      renderTree();
+      renderEditor();
+      renderReport();
+    });
+
+    nodeTextEl.addEventListener('input', () => {
+      const { node } = getSelected();
+      node.text = nodeTextEl.value;
+      saveState();
+      renderTree();
+    });
+
+    nodeStrengthEl.addEventListener('input', () => {
+      const { node } = getSelected();
+      node.strength = Number(nodeStrengthEl.value);
+      strengthValEl.textContent = `${node.strength} / 5`;
+      saveState();
+      renderTree();
+      renderReport();
+    });
+
+    document.querySelectorAll('button[data-add]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const { node } = getSelected();
+        const type = btn.dataset.add;
+        const child = {
+          id: 'n' + Date.now() + Math.floor(Math.random() * 1000),
+          type,
+          text: `새 ${TYPE_META[type].label} 내용을 입력하세요.`,
+          strength: 3,
+          tags: [],
+          children: [],
+        };
+        node.children.push(child);
+        selectedId = child.id;
+        saveState();
+        render();
+        nodeTextEl.focus();
+        nodeTextEl.select();
+      });
+    });
+
+    document.getElementById('deleteNodeBtn').addEventListener('click', () => {
+      const { parent } = getSelected();
+      if (!parent) {
+        toast('최상위 주장 노드는 삭제할 수 없습니다.');
+        return;
+      }
+      parent.children = parent.children.filter((c) => c.id !== selectedId);
+      selectedId = parent.id;
+      saveState();
+      render();
+      toast('노드를 삭제했습니다.');
+    });
+
+    function renderNodeHtml(node) {
+      const meta = TYPE_META[node.type] || TYPE_META.premise;
+      const isSel = node.id === selectedId;
+      const tagsHtml = (node.tags || [])
+        .map((t) => `<span class="badge badge-rose">⚠ ${escapeHtml(t)}</span>`)
+        .join('');
+      const childrenHtml =
+        node.children && node.children.length > 0
+          ? `<div class="tree-children">${node.children.map(renderNodeHtml).join('')}</div>`
+          : '';
+      return `
+        <div>
+          <div class="arg-node node-${node.type} ${isSel ? 'selected' : ''}" data-id="${node.id}">
+            <div class="row-between" style="margin-bottom:5px;">
+              <div class="row" style="gap:5px;">
+                <span class="badge ${meta.badge}">${meta.label}</span>
+                ${tagsHtml}
+              </div>
+              <span class="soft mono" style="font-size:0.74rem;">강도 ${node.strength}/5</span>
+            </div>
+            <div style="font-size:0.9rem;line-height:1.45;">${escapeHtml(node.text)}</div>
+          </div>
+          ${childrenHtml}
+        </div>
+      `;
+    }
+
+    function renderTree() {
+      const container = document.getElementById('treeContainer');
+      container.innerHTML = renderNodeHtml(getCurrentMap().root);
+      container.querySelectorAll('.arg-node').forEach((el) => {
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          selectedId = el.dataset.id;
+          renderTree();
+          renderEditor();
+        });
+      });
+    }
+
+    function renderEditor() {
+      const { node, parent } = getSelected();
+      const meta = TYPE_META[node.type] || TYPE_META.premise;
+      document.getElementById('editTypeBadge').textContent = meta.label;
+      document.getElementById('editTypeBadge').className = `badge ${meta.badge}`;
+      nodeTypeEl.value = node.type;
+      nodeTypeEl.disabled = !parent;
+      nodeTextEl.value = node.text;
+      nodeStrengthEl.value = node.strength;
+      strengthValEl.textContent = `${node.strength} / 5`;
+      document.getElementById('deleteNodeBtn').disabled = !parent;
+
+      fallacyChipsEl.innerHTML = FALLACIES.map((f) => {
+        const active = (node.tags || []).includes(f);
+        return `<span class="tag-chip ${active ? 'active' : ''}" data-tag="${escapeHtml(f)}">${escapeHtml(f)}</span>`;
+      }).join('');
+
+      fallacyChipsEl.querySelectorAll('.tag-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          const tag = chip.dataset.tag;
+          node.tags = node.tags || [];
+          if (node.tags.includes(tag)) {
+            node.tags = node.tags.filter((x) => x !== tag);
+          } else {
+            node.tags.push(tag);
+          }
+          saveState();
+          renderEditor();
+          renderTree();
+          renderReport();
+        });
+      });
+    }
+
+    function renderReport() {
+      const nodes = collectNodes(getCurrentMap().root);
+      const count = { premise: 0, evidence: 0, rebuttal: 0, assumption: 0 };
+      let supportScore = 0;
+      let rebutScore = 0;
+      let tagCount = 0;
+
+      nodes.forEach((n) => {
+        if (count[n.type] !== undefined) count[n.type]++;
+        const tc = (n.tags || []).length;
+        tagCount += tc;
+        if (n.type === 'premise' || n.type === 'evidence') supportScore += n.strength;
+        if (n.type === 'rebuttal') rebutScore += n.strength;
+        rebutScore += tc * 1.5;
+      });
+
+      const total = Math.max(1, supportScore + rebutScore);
+      document.getElementById('supportBar').style.width = `${Math.round((supportScore / total) * 100)}%`;
+      document.getElementById('rebutBar').style.width = `${Math.round((rebutScore / total) * 100)}%`;
+
+      const ratio = supportScore - rebutScore;
+      document.getElementById('balanceBadge').textContent =
+        ratio >= 4 ? '지지 우세' : ratio <= -3 ? '반론·경고 우세' : '쟁점 팽팽함';
+
+      document.getElementById('summaryStats').innerHTML = `
+        <div class="stat"><div class="stat-label">전제 · 근거</div><div class="stat-value">${count.premise + count.evidence}</div><div class="stat-sub">전제 ${count.premise} · 근거 ${count.evidence}</div></div>
+        <div class="stat"><div class="stat-label">반론 검토</div><div class="stat-value">${count.rebuttal}</div><div class="stat-sub">다른 시각 반영 수</div></div>
+        <div class="stat"><div class="stat-label">숨은 가정</div><div class="stat-value">${count.assumption}</div><div class="stat-sub">말하지 않은 전제</div></div>
+        <div class="stat"><div class="stat-label">오류 태그</div><div class="stat-value">${tagCount}</div><div class="stat-sub">점검이 필요한 지점</div></div>
+      `;
+
+      const notes = [];
+      notes.push(count.evidence > 0 ? '✅ 사실·사례 근거가 최소 1개 연결되어 있습니다.' : '⚠️ <strong>근거 노드</strong>가 아직 없습니다. 추론이 아닌 실제 데이터나 사례를 붙여보세요.');
+      notes.push(count.rebuttal > 0 ? '✅ 반론이 포함되어 균형을 점검하고 있습니다.' : '⚠️ <strong>반론 노드</strong>가 없습니다. "이 주장이 틀렸다면 어떤 이유 때문일까?"를 1개만 적어보세요.');
+      notes.push(count.assumption > 0 ? '✅ 숨은 가정을 드러내어 검토하고 있습니다.' : '⚠️ <strong>숨은 가정</strong>이 없습니다. "이게 말이 되려면 당연하게 깔려 있어야 하는 조건은?"을 찾아보세요.');
+      if (tagCount > 0) notes.push(`🔎 논리적 오류 태그가 <strong>${tagCount}개</strong> 표시되어 있습니다. 해당 노드를 보완하면 논증이 단단해집니다.`);
+
+      document.getElementById('checklistBox').innerHTML = `<strong>논리 체크리스트</strong><ul>${notes.map((s) => `<li>${s}</li>`).join('')}</ul>`;
+    }
+
+    function render() {
+      renderPresetSelect();
+      renderTree();
+      renderEditor();
+      renderReport();
+    }
+
+    render();
+  </script>
+</body>
+</html>

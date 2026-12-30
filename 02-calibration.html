@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 판단 보정 저널 — 의사결정 실험실</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="container">
+    <section class="page-header">
+      <span class="eyebrow">LAB 02 · Calibration Journal</span>
+      <h1>판단 보정(Calibration) 저널</h1>
+      <p>
+        "잘 될 것 같다" 대신 <strong>숫자(확률)와 근거</strong>로 예측을 남기고 나중에 결과를 확인합니다.
+        내가 70%라고 확신한 일들이 실제로 70%쯤 맞는지 보정 곡선으로 확인해보세요.
+      </p>
+    </section>
+
+    <section class="grid-4" style="margin-bottom: 18px;" id="statsRow"></section>
+
+    <section class="layout-sidebar">
+      <aside class="card stack">
+        <h2 class="card-title" style="margin-bottom: 2px;">새 예측 기록</h2>
+        <form id="predForm" class="stack" style="gap: 11px;">
+          <div class="field">
+            <label for="predText">무엇을 예측하나요?</label>
+            <input type="text" id="predText" placeholder="예: 이번 주 금요일 전까지 프로젝트 초안을 끝낸다" required />
+          </div>
+          <div class="field">
+            <label for="predCat">영역</label>
+            <select id="predCat">
+              <option value="일상">일상</option>
+              <option value="업무·학습">업무·학습</option>
+              <option value="대인·협업">대인·협업</option>
+              <option value="사회·경제">사회·경제</option>
+              <option value="기타">기타</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="predProb">이 일이 실제로 일어날 확률 <span class="val" id="probVal">70%</span></label>
+            <input type="range" id="predProb" min="5" max="95" step="5" value="70" />
+            <span class="soft" style="font-size: 0.74rem;">50%는 동전 던지기, 90%는 10번 중 9번 맞는 수준</span>
+          </div>
+          <div class="field">
+            <label for="predReason">핵심 근거 / 전제</label>
+            <textarea id="predReason" placeholder="왜 이 확률이라고 생각했는지 1~2줄로 적어두면 복기할 때 큰 도움이 됩니다."></textarea>
+          </div>
+          <div class="field">
+            <label for="predDue">확인 예정일</label>
+            <input type="date" id="predDue" />
+          </div>
+          <button class="btn btn-primary" type="submit">예측 저장</button>
+        </form>
+
+        <hr class="divider" style="margin: 2px 0;" />
+
+        <div class="stack" style="gap: 8px;">
+          <strong style="font-size: 0.84rem;">데이터 관리</strong>
+          <div class="row">
+            <button class="btn btn-sm" id="loadSampleBtn" type="button">샘플 불러오기</button>
+            <button class="btn btn-sm" id="exportBtn" type="button">JSON 내보내기</button>
+          </div>
+          <div class="row">
+            <label class="btn btn-sm" style="cursor:pointer;">
+              JSON 불러오기
+              <input type="file" id="importInput" accept="application/json" style="display:none;" />
+            </label>
+            <button class="btn btn-sm btn-danger" id="clearBtn" type="button">전체 초기화</button>
+          </div>
+        </div>
+      </aside>
+
+      <div class="stack">
+        <section class="card">
+          <div class="card-title">
+            <span>보정 곡선 (Calibration Curve)</span>
+            <span class="badge badge-accent" id="calibStatus">데이터 수집 중</span>
+          </div>
+          <p class="card-subtitle">
+            점이 대각선 점선 위에 가까울수록 잘 보정된 판단입니다. 선보다 아래면 <strong>과신</strong>, 위면 <strong>과소신</strong> 경향입니다.
+          </p>
+          <div class="chart-box" id="calibChart"></div>
+        </section>
+
+        <section class="insight" id="insightBox"></section>
+
+        <section class="card">
+          <div class="row-between" style="margin-bottom: 12px;">
+            <h2 class="card-title" style="margin: 0;">예측 기록 목록</h2>
+            <div class="row" id="filterBar">
+              <button class="btn btn-sm btn-primary" data-filter="all" type="button">전체</button>
+              <button class="btn btn-sm" data-filter="pending" type="button">대기중</button>
+              <button class="btn btn-sm" data-filter="resolved" type="button">판정완료</button>
+            </div>
+          </div>
+          <div id="listWrap"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <script src="common.js"></script>
+  <script>
+    renderNav('calibration');
+
+    const STORAGE_KEY = 'decision-lab-calibration-v1';
+    let filter = 'all';
+
+    const SAMPLE_DATA = [
+      { id: 's1', text: '[샘플] 이번 주 중 하루 이상 비가 온다', cat: '일상', prob: 60, reason: '기상청 중기예보 강수 확률 참고', due: '2026-12-20', status: 'hit', isSample: true },
+      { id: 's2', text: '[샘플] 새 책 1장을 주말 안에 다 읽는다', cat: '업무·학습', prob: 80, reason: '분량이 40페이지라 충분하다고 생각', due: '2026-12-21', status: 'miss', isSample: true },
+      { id: 's3', text: '[샘플] 회의가 예정 시간보다 10분 이상 길어진다', cat: '대인·협업', prob: 75, reason: '최근 4번 중 3번이 초과됨', due: '2026-12-22', status: 'hit', isSample: true },
+      { id: 's4', text: '[샘플] 주문한 물건이 이틀 안에 도착한다', cat: '일상', prob: 90, reason: '평일 오전 주문, 당일 출고 표시', due: '2026-12-22', status: 'hit', isSample: true },
+      { id: 's5', text: '[샘플] 지인이 제안한 식당 웨이팅이 30분 넘는다', cat: '일상', prob: 40, reason: '저녁 피크타임 전이라 괜찮을 듯', due: '2026-12-23', status: 'miss', isSample: true },
+      { id: 's6', text: '[샘플] 작은 버그 수정이 30분 안에 끝난다', cat: '업무·학습', prob: 85, reason: '단순 UI 정렬 문제처럼 보였음', due: '2026-12-24', status: 'miss', isSample: true },
+      { id: 's7', text: '[샘플] 다음 주 월요일 운동을 빠지지 않고 간다', cat: '일상', prob: 55, reason: '주말 수면 리듬이 관건', due: '2026-12-28', status: 'hit', isSample: true },
+      { id: 's8', text: '[샘플] 올해 안에 메모 정리 루틴을 3일 연속 지킨다', cat: '일상', prob: 25, reason: '연말 일정이 많아 유지하기 어렵다고 봄', due: '2026-12-28', status: 'miss', isSample: true },
+      { id: 's9', text: '[샘플] 새 도구로 정리 시간이 절반 이하로 줄어든다', cat: '업무·학습', prob: 65, reason: '반복 작업이 꽤 많았음', due: '2026-12-30', status: 'pending', isSample: true },
+    ];
+
+    function loadItems() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return null;
+        return JSON.parse(raw);
+      } catch {
+        return [];
+      }
+    }
+
+    function saveItems(items) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    }
+
+    let items = loadItems();
+    if (items === null) {
+      items = SAMPLE_DATA.map((x) => ({ ...x }));
+      saveItems(items);
+    }
+
+    const probEl = document.getElementById('predProb');
+    const probVal = document.getElementById('probVal');
+    probEl.addEventListener('input', () => {
+      probVal.textContent = probEl.value + '%';
+    });
+
+    document.getElementById('predForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = document.getElementById('predText').value.trim();
+      if (!text) return;
+      items.unshift({
+        id: 'p' + Date.now(),
+        text,
+        cat: document.getElementById('predCat').value,
+        prob: Number(probEl.value),
+        reason: document.getElementById('predReason').value.trim(),
+        due: document.getElementById('predDue').value,
+        status: 'pending',
+        isSample: false,
+      });
+      saveItems(items);
+      e.target.reset();
+      probEl.value = 70;
+      probVal.textContent = '70%';
+      toast('예측이 저장되었습니다.');
+      render();
+    });
+
+    document.getElementById('filterBar').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-filter]');
+      if (!btn) return;
+      filter = btn.dataset.filter;
+      document.querySelectorAll('#filterBar button').forEach((b) => {
+        b.classList.toggle('btn-primary', b.dataset.filter === filter);
+      });
+      renderList();
+    });
+
+    document.getElementById('loadSampleBtn').addEventListener('click', () => {
+      items = SAMPLE_DATA.map((x) => ({ ...x }));
+      saveItems(items);
+      toast('샘플 데이터를 불러왔습니다.');
+      render();
+    });
+
+    document.getElementById('exportBtn').addEventListener('click', () => {
+      downloadJson('calibration-journal.json', items);
+      toast('JSON 파일로 내보냈습니다.');
+    });
+
+    document.getElementById('importInput').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result));
+          if (!Array.isArray(parsed)) throw new Error('invalid');
+          items = parsed;
+          saveItems(items);
+          toast('데이터를 불러왔습니다.');
+          render();
+        } catch {
+          toast('올바른 JSON 파일이 아닙니다.');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    });
+
+    document.getElementById('clearBtn').addEventListener('click', () => {
+      if (!confirm('모든 예측 기록을 삭제할까요?')) return;
+      items = [];
+      saveItems(items);
+      toast('기록을 초기화했습니다.');
+      render();
+    });
+
+    function computeStats() {
+      const resolved = items.filter((i) => i.status === 'hit' || i.status === 'miss');
+      const pending = items.filter((i) => i.status === 'pending');
+      if (resolved.length === 0) {
+        return { resolved, pending, brier: null, avgProb: null, hitRate: null, bias: null };
+      }
+      let brierSum = 0;
+      let probSum = 0;
+      let hits = 0;
+      resolved.forEach((i) => {
+        const p = i.prob / 100;
+        const o = i.status === 'hit' ? 1 : 0;
+        brierSum += (p - o) * (p - o);
+        probSum += p;
+        hits += o;
+      });
+      const brier = brierSum / resolved.length;
+      const avgProb = (probSum / resolved.length) * 100;
+      const hitRate = (hits / resolved.length) * 100;
+      const bias = avgProb - hitRate;
+      return { resolved, pending, brier, avgProb, hitRate, bias };
+    }
+
+    function render() {
+      const st = computeStats();
+      const statsRow = document.getElementById('statsRow');
+      statsRow.innerHTML = `
+        <div class="stat">
+          <div class="stat-label">판정 완료 / 대기중</div>
+          <div class="stat-value">${st.resolved.length} <span class="soft" style="font-size:0.95rem;">/ ${st.pending.length}</span></div>
+          <div class="stat-sub">전체 ${items.length}건 기록</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Brier 점수 (낮을수록 정확)</div>
+          <div class="stat-value">${st.brier === null ? '—' : st.brier.toFixed(3)}</div>
+          <div class="stat-sub">0.00 완벽 · 0.25 동전던지기</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">평균 확신도 vs 실제 적중</div>
+          <div class="stat-value">${st.avgProb === null ? '—' : `${Math.round(st.avgProb)}% / ${Math.round(st.hitRate)}%`}</div>
+          <div class="stat-sub">두 숫자가 가까울수록 좋음</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">과신 / 과소신 편향</div>
+          <div class="stat-value">${st.bias === null ? '—' : `${st.bias > 0 ? '+' : ''}${Math.round(st.bias)}%p`}</div>
+          <div class="stat-sub">${st.bias === null ? '결과가 쌓이면 계산됩니다' : Math.abs(st.bias) <= 8 ? '균형 잡힌 편' : st.bias > 0 ? '조금 과신하는 경향' : '조금 조심스러운 경향'}</div>
+        </div>
+      `;
+
+      const badge = document.getElementById('calibStatus');
+      if (st.resolved.length < 3) {
+        badge.textContent = '표본 수집 중';
+      } else if (st.brier < 0.16) {
+        badge.textContent = '매우 잘 보정됨';
+      } else if (st.brier < 0.25) {
+        badge.textContent = '평균 이상';
+      } else {
+        badge.textContent = '보정 연습 필요';
+      }
+
+      const insight = document.getElementById('insightBox');
+      if (st.resolved.length === 0) {
+        insight.innerHTML = '<strong>시작 팁:</strong> 결과까지 오래 걸리지 않는 작은 예측 3~5개(예: 오늘 할 일 완료 여부, 회의 시간, 날씨)를 기록해 판정해보세요.';
+      } else {
+        const direction =
+          Math.abs(st.bias) <= 8
+            ? '평균 확신도와 실제 적중률이 잘 맞고 있습니다.'
+            : st.bias > 0
+              ? `평균적으로 실제보다 <strong>${Math.round(st.bias)}%p 높게 확신</strong>하는 경향이 있습니다. 다음에 80%라고 쓰고 싶을 때 65~70%로 낮춰볼지 근거를 다시 점검해보세요.`
+              : `평균적으로 실제보다 <strong>${Math.round(Math.abs(st.bias))}%p 낮게 확신</strong>하는 경향이 있습니다. 충분히 잘 맞추고 있는데 너무 보수적으로 잡고 있을 수 있어요.`;
+        insight.innerHTML = `<strong>현재 진단 (${st.resolved.length}건 기준):</strong> ${direction} Brier 점수는 <strong>${st.brier.toFixed(3)}</strong>입니다.`;
+      }
+
+      renderCurve(st.resolved);
+      renderList();
+    }
+
+    function renderCurve(resolved) {
+      const box = document.getElementById('calibChart');
+      const W = 680;
+      const H = 290;
+      const pad = { top: 20, right: 24, bottom: 42, left: 54 };
+      const cw = W - pad.left - pad.right;
+      const ch = H - pad.top - pad.bottom;
+
+      const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}` });
+
+      [0, 25, 50, 75, 100].forEach((t) => {
+        const y = pad.top + ch * (1 - t / 100);
+        const x = pad.left + cw * (t / 100);
+        svg.appendChild(svgEl('line', { x1: pad.left, y1: y, x2: W - pad.right, y2: y, stroke: '#e8e5dd' }));
+        svg.appendChild(svgEl('line', { x1: x, y1: pad.top, x2: x, y2: H - pad.bottom, stroke: '#f0eee8' }));
+        svg.appendChild(svgEl('text', { x: pad.left - 10, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: '#757582' }, `${t}%`));
+        svg.appendChild(svgEl('text', { x, y: H - pad.bottom + 18, 'text-anchor': 'middle', 'font-size': 11, fill: '#757582' }, `${t}%`));
+      });
+
+      // Perfect diagonal
+      svg.appendChild(
+        svgEl('line', {
+          x1: pad.left,
+          y1: pad.top + ch,
+          x2: pad.left + cw,
+          y2: pad.top,
+          stroke: '#9b9aa6',
+          'stroke-dasharray': '5 5',
+          'stroke-width': 1.5,
+        })
+      );
+      svg.appendChild(
+        svgEl('text', { x: pad.left + cw - 6, y: pad.top + 16, 'text-anchor': 'end', 'font-size': 11, fill: '#757582' }, '완벽한 보정선')
+      );
+      svg.appendChild(
+        svgEl('text', { x: pad.left + cw / 2, y: H - 6, 'text-anchor': 'middle', 'font-size': 11, fill: '#5c5c66', 'font-weight': 600 }, '내가 말한 확신 확률 (구간 평균)')
+      );
+      svg.appendChild(
+        svgEl('text', {
+          x: 15,
+          y: pad.top + ch / 2,
+          'text-anchor': 'middle',
+          'font-size': 11,
+          fill: '#5c5c66',
+          'font-weight': 600,
+          transform: `rotate(-90 15 ${pad.top + ch / 2})`,
+        }, '실제 적중률')
+      );
+
+      // Buckets: 0-20, 20-40, 40-60, 60-80, 80-100
+      const buckets = [
+        { lo: 0, hi: 20, items: [] },
+        { lo: 20, hi: 40, items: [] },
+        { lo: 40, hi: 60, items: [] },
+        { lo: 60, hi: 80, items: [] },
+        { lo: 80, hi: 100.1, items: [] },
+      ];
+      resolved.forEach((it) => {
+        const b = buckets.find((x) => it.prob >= x.lo && it.prob < x.hi);
+        if (b) b.items.push(it);
+      });
+
+      const pts = [];
+      buckets.forEach((b) => {
+        if (b.items.length === 0) return;
+        const meanP = b.items.reduce((s, x) => s + x.prob, 0) / b.items.length;
+        const hitRate = (b.items.filter((x) => x.status === 'hit').length / b.items.length) * 100;
+        const cx = pad.left + (meanP / 100) * cw;
+        const cy = pad.top + ch * (1 - hitRate / 100);
+        pts.push({ cx, cy, meanP, hitRate, count: b.items.length });
+      });
+
+      if (pts.length >= 2) {
+        svg.appendChild(
+          svgEl('polyline', {
+            points: pts.map((p) => `${p.cx.toFixed(1)},${p.cy.toFixed(1)}`).join(' '),
+            fill: 'none',
+            stroke: '#2c4c7e',
+            'stroke-width': 2.5,
+          })
+        );
+      }
+
+      pts.forEach((p) => {
+        const r = Math.min(12, 5 + p.count * 1.5);
+        svg.appendChild(
+          svgEl('circle', { cx: p.cx, cy: p.cy, r, fill: '#2c4c7e', stroke: '#fff', 'stroke-width': 2 })
+        );
+        svg.appendChild(
+          svgEl(
+            'text',
+            { x: p.cx, y: Math.max(pad.top + 12, p.cy - r - 6), 'text-anchor': 'middle', 'font-size': 11, fill: '#1a1a1f', 'font-weight': 700 },
+            `${Math.round(p.hitRate)}% (n=${p.count})`
+          )
+        );
+      });
+
+      box.innerHTML = '';
+      box.appendChild(svg);
+    }
+
+    function renderList() {
+      const wrap = document.getElementById('listWrap');
+      const filtered = items.filter((i) => {
+        if (filter === 'pending') return i.status === 'pending';
+        if (filter === 'resolved') return i.status === 'hit' || i.status === 'miss';
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        wrap.innerHTML = '<div class="empty">표시할 예측 기록이 없습니다. 왼쪽에서 새 예측을 추가해보세요.</div>';
+        return;
+      }
+
+      wrap.innerHTML = filtered
+        .map((it) => {
+          const badge =
+            it.status === 'hit'
+              ? '<span class="badge badge-teal">맞음</span>'
+              : it.status === 'miss'
+                ? '<span class="badge badge-rose">틀림</span>'
+                : '<span class="badge badge-amber">대기중</span>';
+          return `
+            <div style="padding:12px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start;">
+              <div style="flex:1;min-width:220px;">
+                <div class="row" style="gap:6px;margin-bottom:4px;">
+                  ${badge}
+                  <span class="badge badge-neutral">${escapeHtml(it.cat)}</span>
+                  <span class="badge badge-accent">확신 ${it.prob}%</span>
+                  ${it.due ? `<span class="soft" style="font-size:0.76rem;">확인일 ${escapeHtml(it.due)}</span>` : ''}
+                </div>
+                <div style="font-weight:600;font-size:0.93rem;">${escapeHtml(it.text)}</div>
+                ${it.reason ? `<div class="muted" style="font-size:0.82rem;margin-top:3px;">근거: ${escapeHtml(it.reason)}</div>` : ''}
+              </div>
+              <div class="row" style="gap:5px;">
+                <button class="btn btn-sm ${it.status === 'hit' ? 'btn-teal' : ''}" data-act="hit" data-id="${it.id}" type="button">맞음</button>
+                <button class="btn btn-sm ${it.status === 'miss' ? 'btn-danger' : ''}" data-act="miss" data-id="${it.id}" type="button">틀림</button>
+                ${it.status !== 'pending' ? `<button class="btn btn-sm" data-act="pending" data-id="${it.id}" type="button">되돌리기</button>` : ''}
+                <button class="btn btn-sm" data-act="del" data-id="${it.id}" type="button" title="삭제">삭제</button>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+
+      wrap.querySelectorAll('button[data-act]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.id;
+          const act = btn.dataset.act;
+          if (act === 'del') {
+            items = items.filter((x) => x.id !== id);
+          } else {
+            const target = items.find((x) => x.id === id);
+            if (target) target.status = act;
+          }
+          saveItems(items);
+          render();
+        });
+      });
+    }
+
+    render();
+  </script>
+</body>
+</html>

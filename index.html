@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>의사결정 실험실 — Decision Lab</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="container">
+    <section class="page-header">
+      <span class="eyebrow">5 Interactive Experiments</span>
+      <h1>의사결정 & 논리적 사고 실험실</h1>
+      <p>
+        정답을 맞히기보다 <strong>직관이 흔들리는 순간</strong>을 직접 실험해보기 위해 만든 5개의 작은 도구입니다.
+        설치나 서버 없이 브라우저에서 바로 열리고, 기록 데이터는 이 브라우저(<code>localStorage</code>)에만 저장됩니다.
+      </p>
+    </section>
+
+    <section class="lab-grid">
+      <a class="lab-card" href="01-game-theory.html">
+        <span class="lab-num badge-teal">LAB 01</span>
+        <h2>게임이론 전략 토너먼트</h2>
+        <p>
+          반복 죄수의 딜레마에 8가지 전략 봇을 넣고 서로 붙입니다.
+          라운드 수, 실수 확률(노이즈), 보상 점수를 바꾸고 세대별 진화까지 돌려보며
+          "최적의 전략이 환경에 따라 어떻게 뒤집히는지" 체험해보세요.
+        </p>
+        <div class="lab-meta">
+          <span>핵심 개념: <strong>전략 · 균형 · 협력의 조건</strong></span>
+          <span>열기 →</span>
+        </div>
+      </a>
+
+      <a class="lab-card" href="02-calibration.html">
+        <span class="lab-num badge-accent">LAB 02</span>
+        <h2>판단 보정(Calibration) 저널</h2>
+        <p>
+          일상의 예측을 <strong>확신 확률(%) + 근거</strong>와 함께 기록하고 결과를 체크합니다.
+          "내가 70%라고 했을 때 진짜 70% 맞았나?"를 보정 곡선과 Brier 점수로 확인해
+          자신의 과신·과소신 패턴을 관찰합니다.
+        </p>
+        <div class="lab-meta">
+          <span>핵심 개념: <strong>확률적 사고 · 과신 점검</strong></span>
+          <span>열기 →</span>
+        </div>
+      </a>
+
+      <a class="lab-card" href="03-argument-map.html">
+        <span class="lab-num badge-violet">LAB 03</span>
+        <h2>논증 지도(Argument Map) 분석기</h2>
+        <p>
+          글이나 고민을 <strong>주장 · 전제 · 근거 · 반론 · 숨은 가정</strong> 노드로 쪼개어 트리로 시각화하고,
+          논리적 오류 태그와 점검 체크리스트로 허점을 뜯어봅니다.
+          예시 논증 2편이 미리 들어 있어 바로 편집해볼 수 있습니다.
+        </p>
+        <div class="lab-meta">
+          <span>핵심 개념: <strong>논증 구조 · 숨은 가정 · 오류</strong></span>
+          <span>열기 →</span>
+        </div>
+      </a>
+
+      <a class="lab-card" href="04-monte-carlo.html">
+        <span class="lab-num badge-amber">LAB 04</span>
+        <h2>불확실성(몬테카를로) 시뮬레이터</h2>
+        <p>
+          두 선택지의 평균, 변동폭(편차), 꼬리 위험(극단적 사건 확률)을 설정하고 최대 10,000번 시뮬레이션합니다.
+          평균값은 같아도 분포와 손실 확률이 얼마나 달라지는지 겹쳐 그린 히스토그램으로 비교해보세요.
+        </p>
+        <div class="lab-meta">
+          <span>핵심 개념: <strong>기댓값 · 분산 · 꼬리 위험</strong></span>
+          <span>열기 →</span>
+        </div>
+      </a>
+
+      <a class="lab-card" href="05-decision-matrix.html">
+        <span class="lab-num badge-rose">LAB 05</span>
+        <h2>민감도 분석 결정 매트릭스</h2>
+        <p>
+          선택지와 기준 점수를 입력하고 가중치 슬라이더를 움직입니다.
+          단순 점수표를 넘어 <strong>"어떤 기준의 비중이 몇 %를 넘는 순간 1위와 2위가 뒤집히는지"</strong>
+          임계점을 자동으로 계산해줍니다.
+        </p>
+        <div class="lab-meta">
+          <span>핵심 개념: <strong>가중치 · 결정적 변수 · 임계점</strong></span>
+          <span>열기 →</span>
+        </div>
+      </a>
+    </section>
+
+    <section class="card" style="margin-top: 24px;">
+      <div class="card-title">어떻게 작동하나요? (전체 구조)</div>
+      <div class="grid-3">
+        <div class="card-subtle">
+          <strong style="font-size: 0.9rem;">1. 순수 HTML · CSS · JS</strong>
+          <p class="muted" style="font-size: 0.84rem; margin: 6px 0 0;">
+            외부 라이브러리·빌드 도구 없이 파일만 더블클릭해도 바로 열립니다.
+            마음에 안 드는 공식이나 UI가 있으면 해당 HTML 파일 하나만 열어 고쳐보기 좋습니다.
+          </p>
+        </div>
+        <div class="card-subtle">
+          <strong style="font-size: 0.9rem;">2. 내 브라우저에만 저장</strong>
+          <p class="muted" style="font-size: 0.84rem; margin: 6px 0 0;">
+            02·03·05번 실험의 기록은 <code>localStorage</code>에 자동 저장됩니다.
+            JSON 내보내기/불러오기로 백업하거나 다른 컴퓨터로 옮길 수도 있습니다.
+          </p>
+        </div>
+        <div class="card-subtle">
+          <strong style="font-size: 0.9rem;">3. 바로 건드려보는 프리셋</strong>
+          <p class="muted" style="font-size: 0.84rem; margin: 6px 0 0;">
+            모든 실험에 예시 데이터가 기본으로 들어 있습니다.
+            처음엔 입력 없이 버튼만 눌러보며 감을 잡고, 그다음 내 질문으로 바꿔보세요.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="insight" style="margin-top: 16px;">
+      <strong>추천하는 둘러보기 순서</strong>
+      <ul>
+        <li>가볍게 재미부터 → <strong>01 게임이론</strong>에서 노이즈 확률을 0% → 10%로 올려보며 협력 전략이 어떻게 바뀌는지 보기</li>
+        <li>내 직관 시험하기 → <strong>04 몬테카를로</strong>에서 "안정형 vs 하이리스크형" 분포 비교해보기</li>
+        <li>실생활 바로 쓰기 → <strong>05 결정 매트릭스</strong>에 요즘 고민하는 선택지 2~3개 넣어 임계점 확인하기</li>
+        <li>천천히 쌓아가기 → <strong>02 판단 보정</strong>에 하루 1개씩 예측 적기 + <strong>03 논증 지도</strong>로 흥미로운 글 하나 뜯어보기</li>
+      </ul>
+    </section>
+  </main>
+
+  <script src="common.js"></script>
+  <script>renderNav('home');</script>
+</body>
+</html>

@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05 민감도 분석 결정 매트릭스 — 의사결정 실험실</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="container">
+    <section class="page-header">
+      <span class="eyebrow">LAB 05 · Decision Matrix & Sensitivity</span>
+      <h1>민감도 분석 결정 매트릭스</h1>
+      <p>
+        단순 장단점 점수표를 넘어, 가중치 슬라이더를 움직이며 <strong>"어떤 기준의 비중이 몇 %를 넘는 순간 1위와 2위가 뒤집히는지"</strong>
+        결정적 변수(임계점)를 자동으로 찾아줍니다.
+      </p>
+    </section>
+
+    <section class="card" style="margin-bottom: 16px;">
+      <div class="row-between">
+        <div class="row">
+          <strong style="font-size: 0.86rem;">프리셋</strong>
+          <button class="btn btn-sm" data-preset="laptop" type="button">노트북 구매 고민</button>
+          <button class="btn btn-sm" data-preset="weekend" type="button">주말 사이드 프로젝트</button>
+        </div>
+        <div class="row">
+          <button class="btn btn-sm" id="addOptBtn" type="button">+ 선택지 추가</button>
+          <button class="btn btn-sm" id="addCritBtn" type="button">+ 기준 추가</button>
+          <button class="btn btn-sm" id="exportBtn" type="button">JSON 내보내기</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="layout-sidebar">
+      <aside class="card stack">
+        <div>
+          <h2 class="card-title">기준별 가중치 조절</h2>
+          <p class="card-subtitle">슬라이더를 움직이면 순위와 임계점이 실시간으로 바뀝니다.</p>
+          <div class="stack" id="weightSliders" style="gap: 12px;"></div>
+        </div>
+        <hr class="divider" style="margin: 2px 0;" />
+        <div class="insight" id="topInsight"></div>
+      </aside>
+
+      <div class="stack">
+        <section class="card">
+          <div class="card-title">
+            <span>실시간 순위 결과</span>
+            <span class="badge badge-teal" id="winnerBadge">—</span>
+          </div>
+          <div id="rankingBars" class="stack" style="gap: 11px;"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-title">
+            <span>임계점 분석 (1위 vs 2위 역전 조건)</span>
+            <span class="soft" style="font-size:0.78rem;font-weight:500;">행을 클릭하면 아래 민감도 곡선에 표시됩니다</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>기준</th>
+                  <th class="num">현재 비중</th>
+                  <th class="num">1위 vs 2위 점수</th>
+                  <th>역전 임계점</th>
+                </tr>
+              </thead>
+              <tbody id="sensitivityBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-title">
+            <span id="curveTitle">민감도 곡선</span>
+            <span class="badge badge-accent">비중 0% → 100%</span>
+          </div>
+          <p class="card-subtitle">선택한 기준의 비중만 0%에서 100%까지 바꿀 때(나머지 기준은 현재 비율 유지) 각 선택지의 점수 변화입니다.</p>
+          <div class="chart-box" id="sensChart"></div>
+        </section>
+
+        <section class="card">
+          <h2 class="card-title">점수표 편집 (1 ~ 10점)</h2>
+          <p class="card-subtitle">선택지·기준 이름과 점수를 바로 수정할 수 있습니다.</p>
+          <div class="table-wrap" id="matrixWrap"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <script src="common.js"></script>
+  <script>
+    renderNav('matrix');
+
+    const STORAGE_KEY = 'decision-lab-matrix-v1';
+    const COLORS = ['#2c4c7e', '#1d7a6e', '#b4690e', '#5a468c', '#b83b4a', '#4f6d7a'];
+
+    const PRESETS = {
+      laptop: {
+        options: ['초경량 울트라북', '고성능 크리에이터북', '가성비 메인스트림'],
+        criteria: [
+          { name: '휴대성·무게', weight: 6 },
+          { name: '성능·발열', weight: 7 },
+          { name: '가격 만족도', weight: 6 },
+          { name: '배터리·화면', weight: 5 },
+        ],
+        scores: [
+          [9, 5, 6, 8],
+          [5, 9, 4, 9],
+          [7, 6, 9, 6],
+        ],
+      },
+      weekend: {
+        options: ['작은 웹 실험 만들기', '책 1권 정독·요약', '데이터 분석 튜토리얼'],
+        criteria: [
+          { name: '즉각적 재미', weight: 8 },
+          { name: '장기적 성장', weight: 7 },
+          { name: '부담 적음(진입장벽)', weight: 6 },
+          { name: '결과물 남기기', weight: 5 },
+        ],
+        scores: [
+          [9, 7, 6, 9],
+          [6, 8, 9, 7],
+          [7, 9, 5, 8],
+        ],
+      },
+    };
+
+    function deepClone(x) {
+      return JSON.parse(JSON.stringify(x));
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch {}
+      return deepClone(PRESETS.laptop);
+    }
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    }
+
+    let data = loadState();
+    let activeCritIdx = 0;
+
+    document.querySelectorAll('button[data-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        data = deepClone(PRESETS[btn.dataset.preset]);
+        activeCritIdx = 0;
+        saveState();
+        render();
+      });
+    });
+
+    document.getElementById('addOptBtn').addEventListener('click', () => {
+      const name = prompt('추가할 선택지 이름:', `선택지 ${data.options.length + 1}`);
+      if (!name || !name.trim()) return;
+      data.options.push(name.trim());
+      data.scores.push(data.criteria.map(() => 5));
+      saveState();
+      render();
+    });
+
+    document.getElementById('addCritBtn').addEventListener('click', () => {
+      const name = prompt('추가할 기준 이름:', `기준 ${data.criteria.length + 1}`);
+      if (!name || !name.trim()) return;
+      data.criteria.push({ name: name.trim(), weight: 5 });
+      data.scores.forEach((row) => row.push(5));
+      saveState();
+      render();
+    });
+
+    document.getElementById('exportBtn').addEventListener('click', () => {
+      downloadJson('decision-matrix.json', data);
+      toast('JSON 파일로 내보냈습니다.');
+    });
+
+    function computeScores() {
+      const totalW = data.criteria.reduce((s, c) => s + Number(c.weight), 0);
+      const normW = data.criteria.map((c) => (totalW > 0 ? Number(c.weight) / totalW : 1 / data.criteria.length));
+      const ranked = data.options
+        .map((name, i) => {
+          const score = data.criteria.reduce((s, c, k) => s + normW[k] * Number(data.scores[i][k]), 0);
+          return { idx: i, name, score, color: COLORS[i % COLORS.length] };
+        })
+        .sort((a, b) => b.score - a.score);
+      return { totalW, normW, ranked };
+    }
+
+    function otherWeightedAvg(optIdx, skipCritIdx) {
+      let wSum = 0;
+      let valSum = 0;
+      data.criteria.forEach((c, k) => {
+        if (k === skipCritIdx) return;
+        const w = Number(c.weight);
+        wSum += w;
+        valSum += w * Number(data.scores[optIdx][k]);
+      });
+      if (wSum === 0) {
+        const count = data.criteria.length - 1;
+        if (count <= 0) return 0;
+        return data.criteria.reduce((s, _, k) => (k === skipCritIdx ? s : s + Number(data.scores[optIdx][k])), 0) / count;
+      }
+      return valSum / wSum;
+    }
+
+    function tippingPoint(topIdx, secondIdx, critIdx, currentShare) {
+      const sA = Number(data.scores[topIdx][critIdx]);
+      const sB = Number(data.scores[secondIdx][critIdx]);
+      const rA = otherWeightedAvg(topIdx, critIdx);
+      const rB = otherWeightedAvg(secondIdx, critIdx);
+      const dCrit = sA - sB;
+      const dRest = rA - rB;
+      const denom = dRest - dCrit;
+
+      if (Math.abs(denom) < 1e-9) {
+        return { flips: false, text: '비중을 바꿔도 순위 유지' };
+      }
+      const x = dRest / denom;
+      if (x < -1e-6 || x > 1 + 1e-6) {
+        return { flips: false, text: '이 기준만으로는 역전 안 됨' };
+      }
+      const clamped = Math.min(1, Math.max(0, x));
+      const pct = Math.round(clamped * 100);
+      const curPct = Math.round(currentShare * 100);
+      const diff = clamped - currentShare;
+      if (Math.abs(diff) < 0.005) {
+        return { flips: true, x: clamped, delta: 0, text: `현재(${curPct}%)에서 이미 동점!` };
+      }
+      if (diff > 0) {
+        return { flips: true, x: clamped, delta: diff, text: `↑ ${pct}% 이상으로 올리면 역전 (+${pct - curPct}%p)` };
+      }
+      return { flips: true, x: clamped, delta: diff, text: `↓ ${pct}% 이하로 내리면 역전 (-${curPct - pct}%p)` };
+    }
+
+    function render() {
+      if (activeCritIdx >= data.criteria.length) activeCritIdx = 0;
+      const { normW, ranked } = computeScores();
+
+      // Sliders
+      const slidersEl = document.getElementById('weightSliders');
+      slidersEl.innerHTML = data.criteria
+        .map(
+          (c, k) => `
+          <div class="field">
+            <label>
+              <span>${escapeHtml(c.name)}</span>
+              <span class="val">${c.weight} <span class="soft" style="font-weight:500;">(${Math.round(normW[k] * 100)}%)</span></span>
+            </label>
+            <input type="range" min="0" max="10" step="1" value="${c.weight}" data-w="${k}" />
+          </div>
+        `
+        )
+        .join('');
+      slidersEl.querySelectorAll('input[data-w]').forEach((inp) => {
+        inp.addEventListener('input', () => {
+          data.criteria[Number(inp.dataset.w)].weight = Number(inp.value);
+          saveState();
+          renderDynamic();
+          // Update slider value labels without destroying focus
+          const { normW: nw } = computeScores();
+          slidersEl.querySelectorAll('.field').forEach((f, idx) => {
+            f.querySelector('.val').innerHTML = `${data.criteria[idx].weight} <span class="soft" style="font-weight:500;">(${Math.round(nw[idx] * 100)}%)</span>`;
+          });
+        });
+      });
+
+      renderDynamic();
+      renderMatrixTable();
+    }
+
+    function renderDynamic() {
+      const { normW, ranked } = computeScores();
+      const top = ranked[0];
+      const second = ranked[1];
+
+      document.getElementById('winnerBadge').textContent = top ? `현재 1위: ${top.name}` : '—';
+
+      document.getElementById('rankingBars').innerHTML = ranked
+        .map(
+          (r, pos) => `
+          <div>
+            <div class="row-between" style="font-size:0.88rem;margin-bottom:4px;">
+              <span><strong>#${pos + 1} ${escapeHtml(r.name)}</strong></span>
+              <span class="mono"><strong>${r.score.toFixed(2)}</strong> / 10</span>
+            </div>
+            <div class="bar-track" style="height:12px;">
+              <div class="bar-fill" style="width:${Math.min(100, r.score * 10)}%;background:${r.color};"></div>
+            </div>
+          </div>
+        `
+        )
+        .join('');
+
+      const sensBody = document.getElementById('sensitivityBody');
+      if (!top || !second) {
+        sensBody.innerHTML = '<tr><td colspan="4" class="soft">최소 2개의 선택지가 필요합니다.</td></tr>';
+        document.getElementById('topInsight').innerHTML = '선택지를 2개 이상 추가하면 역전 임계점을 계산합니다.';
+        return;
+      }
+
+      const tips = data.criteria.map((c, k) => {
+        const res = tippingPoint(top.idx, second.idx, k, normW[k]);
+        return { k, name: c.name, share: normW[k], res, sA: data.scores[top.idx][k], sB: data.scores[second.idx][k] };
+      });
+
+      sensBody.innerHTML = tips
+        .map(
+          (t) => `
+          <tr data-crit="${t.k}" style="cursor:pointer;${t.k === activeCritIdx ? 'background:var(--accent-soft);' : ''}">
+            <td><strong>${escapeHtml(t.name)}</strong></td>
+            <td class="num">${Math.round(t.share * 100)}%</td>
+            <td class="num mono">${t.sA} vs ${t.sB}</td>
+            <td>
+              ${t.res.flips ? `<span class="badge ${Math.abs(t.res.delta) <= 0.12 ? 'badge-rose' : 'badge-amber'}">${t.res.text}</span>` : `<span class="soft" style="font-size:0.82rem;">${t.res.text}</span>`}
+            </td>
+          </tr>
+        `
+        )
+        .join('');
+
+      sensBody.querySelectorAll('tr[data-crit]').forEach((tr) => {
+        tr.addEventListener('click', () => {
+          activeCritIdx = Number(tr.dataset.crit);
+          renderDynamic();
+        });
+      });
+
+      const closest = tips
+        .filter((t) => t.res.flips)
+        .sort((a, b) => Math.abs(a.res.delta) - Math.abs(b.res.delta))[0];
+      const gap = (top.score - second.score).toFixed(2);
+      document.getElementById('topInsight').innerHTML = closest
+        ? `<strong>결정적 변수:</strong> 1위(${escapeHtml(top.name)})와 2위(${escapeHtml(second.name)})의 차이는 <strong>${gap}점</strong>입니다. 가장 민감한 기준은 <strong>${escapeHtml(closest.name)}</strong>이며, ${closest.res.text}.`
+        : `<strong>매우 견고한 1위:</strong> 현재 점수표에서는 어느 한 기준의 비중만 바꿔서는 <strong>${escapeHtml(top.name)}</strong>이 2위(${escapeHtml(second.name)})에게 뒤집히지 않습니다.`;
+
+      renderSensChart(activeCritIdx, normW[activeCritIdx]);
+    }
+
+    function renderSensChart(critIdx, curShare) {
+      const crit = data.criteria[critIdx];
+      document.getElementById('curveTitle').textContent = `민감도 곡선 — '${crit.name}' 비중 변화`;
+
+      const box = document.getElementById('sensChart');
+      const W = 720;
+      const H = 250;
+      const pad = { top: 20, right: 24, bottom: 38, left: 44 };
+      const cw = W - pad.left - pad.right;
+      const ch = H - pad.top - pad.bottom;
+
+      const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}` });
+
+      [0, 2, 4, 6, 8, 10].forEach((val) => {
+        const y = pad.top + ch * (1 - val / 10);
+        svg.appendChild(svgEl('line', { x1: pad.left, y1: y, x2: W - pad.right, y2: y, stroke: '#ece9e2' }));
+        svg.appendChild(svgEl('text', { x: pad.left - 8, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: '#757582' }, `${val}`));
+      });
+
+      [0, 25, 50, 75, 100].forEach((pct) => {
+        const x = pad.left + (pct / 100) * cw;
+        svg.appendChild(svgEl('text', { x, y: H - 12, 'text-anchor': 'middle', 'font-size': 11, fill: '#757582' }, `${pct}%`));
+      });
+
+      // Current share vertical line
+      const cx = pad.left + curShare * cw;
+      svg.appendChild(svgEl('line', { x1: cx, y1: pad.top, x2: cx, y2: pad.top + ch, stroke: '#1a1a1f', 'stroke-width': 1.5, 'stroke-dasharray': '4 4' }));
+      svg.appendChild(svgEl('text', { x: cx, y: pad.top - 5, 'text-anchor': 'middle', 'font-size': 10, fill: '#1a1a1f', 'font-weight': 700 }, `현재 ${Math.round(curShare * 100)}%`));
+
+      // Lines (linear from x=0 to x=1!)
+      data.options.forEach((name, optIdx) => {
+        const y0Val = otherWeightedAvg(optIdx, critIdx);
+        const y1Val = Number(data.scores[optIdx][critIdx]);
+        const y0 = pad.top + ch * (1 - y0Val / 10);
+        const y1 = pad.top + ch * (1 - y1Val / 10);
+        const color = COLORS[optIdx % COLORS.length];
+        svg.appendChild(svgEl('line', { x1: pad.left, y1: y0, x2: pad.left + cw, y2: y1, stroke: color, 'stroke-width': 2.5 }));
+        const yc = pad.top + ch * (1 - (curShare * y1Val + (1 - curShare) * y0Val) / 10);
+        svg.appendChild(svgEl('circle', { cx, cy: yc, r: 4.5, fill: color, stroke: '#fff', 'stroke-width': 1.5 }));
+      });
+
+      box.innerHTML = '';
+      box.appendChild(svg);
+    }
+
+    function renderMatrixTable() {
+      const wrap = document.getElementById('matrixWrap');
+      let html = '<table><thead><tr><th>선택지 \\ 기준</th>';
+      data.criteria.forEach((c, k) => {
+        html += `
+          <th>
+            <div style="display:flex;align-items:center;gap:4px;">
+              <input type="text" value="${escapeHtml(c.name)}" data-cname="${k}" style="padding:4px 6px;font-size:0.8rem;min-width:96px;" />
+              ${data.criteria.length > 2 ? `<button class="btn btn-sm" data-delc="${k}" type="button" style="padding:2px 6px;" title="기준 삭제">×</button>` : ''}
+            </div>
+          </th>`;
+      });
+      html += '<th></th></tr></thead><tbody>';
+
+      data.options.forEach((opt, i) => {
+        html += `<tr><td><input type="text" value="${escapeHtml(opt)}" data-oname="${i}" style="padding:5px 7px;font-size:0.84rem;min-width:130px;font-weight:600;" /></td>`;
+        data.criteria.forEach((_, k) => {
+          html += `<td style="text-align:center;"><input type="number" min="0" max="10" step="1" value="${data.scores[i][k]}" data-sc="${i}:${k}" style="width:62px;text-align:center;padding:5px;" /></td>`;
+        });
+        html += `<td>${data.options.length > 2 ? `<button class="btn btn-sm btn-danger" data-delo="${i}" type="button" style="padding:3px 7px;">삭제</button>` : ''}</td></tr>`;
+      });
+
+      html += '</tbody></table>';
+      wrap.innerHTML = html;
+
+      wrap.querySelectorAll('input[data-sc]').forEach((inp) => {
+        inp.addEventListener('input', () => {
+          const [i, k] = inp.dataset.sc.split(':').map(Number);
+          const v = Math.min(10, Math.max(0, Number(inp.value) || 0));
+          data.scores[i][k] = v;
+          saveState();
+          renderDynamic();
+        });
+      });
+
+      wrap.querySelectorAll('input[data-oname]').forEach((inp) => {
+        inp.addEventListener('input', () => {
+          data.options[Number(inp.dataset.oname)] = inp.value;
+          saveState();
+          renderDynamic();
+        });
+      });
+
+      wrap.querySelectorAll('input[data-cname]').forEach((inp) => {
+        inp.addEventListener('input', () => {
+          data.criteria[Number(inp.dataset.cname)].name = inp.value;
+          saveState();
+          render();
+        });
+      });
+
+      wrap.querySelectorAll('button[data-delo]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const i = Number(btn.dataset.delo);
+          data.options.splice(i, 1);
+          data.scores.splice(i, 1);
+          saveState();
+          render();
+        });
+      });
+
+      wrap.querySelectorAll('button[data-delc]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const k = Number(btn.dataset.delc);
+          data.criteria.splice(k, 1);
+          data.scores.forEach((row) => row.splice(k, 1));
+          saveState();
+          render();
+        });
+      });
+    }
+
+    render();
+  </script>
+</body>
+</html>

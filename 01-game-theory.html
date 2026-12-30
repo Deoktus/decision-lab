@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01 게임이론 전략 토너먼트 — 의사결정 실험실</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="container">
+    <section class="page-header">
+      <span class="eyebrow">LAB 01 · Game Theory</span>
+      <h1>게임이론 전략 토너먼트</h1>
+      <p>
+        <strong>반복 죄수의 딜레마</strong>에서 여러 전략 봇을 맞붙여봅니다.
+        한 판만 보면 배신이 유리하지만, 여러 번 만나고 실수(노이즈)까지 섞이면 전혀 다른 전략이 살아남습니다.
+      </p>
+    </section>
+
+    <section class="layout-sidebar">
+      <aside class="card stack">
+        <div>
+          <h2 class="card-title">규칙 설정</h2>
+          <div class="stack" style="gap: 12px;">
+            <div class="field">
+              <label for="rounds">대결당 라운드 수 <span class="val" id="roundsVal">40</span></label>
+              <input type="range" id="rounds" min="5" max="120" value="40" />
+            </div>
+            <div class="field">
+              <label for="noise">실수 확률 (노이즈) <span class="val" id="noiseVal">0%</span></label>
+              <input type="range" id="noise" min="0" max="25" value="0" />
+              <span class="soft" style="font-size: 0.75rem;">의도한 행동이 반대로 실행될 확률</span>
+            </div>
+            <div class="field">
+              <label for="gens">진화 세대 수 <span class="val" id="gensVal">20</span></label>
+              <input type="range" id="gens" min="5" max="40" value="20" />
+            </div>
+          </div>
+        </div>
+
+        <hr class="divider" style="margin: 2px 0;" />
+
+        <div>
+          <div class="row-between" style="margin-bottom: 8px;">
+            <strong style="font-size: 0.85rem;">보상 행렬 (내 점수)</strong>
+            <button class="btn btn-sm" id="resetPayoffBtn" type="button">기본값</button>
+          </div>
+          <div class="grid-2" style="gap: 8px;">
+            <div class="field">
+              <label for="payR">R (둘 다 협력)</label>
+              <input type="number" id="payR" value="3" min="-10" max="20" />
+            </div>
+            <div class="field">
+              <label for="payT">T (나만 배신)</label>
+              <input type="number" id="payT" value="5" min="-10" max="20" />
+            </div>
+            <div class="field">
+              <label for="payP">P (둘 다 배신)</label>
+              <input type="number" id="payP" value="1" min="-10" max="20" />
+            </div>
+            <div class="field">
+              <label for="payS">S (나만 협력)</label>
+              <input type="number" id="payS" value="0" min="-10" max="20" />
+            </div>
+          </div>
+          <p class="soft" style="font-size: 0.74rem; margin: 6px 0 0;">
+            고전적 딜레마 조건: T &gt; R &gt; P &gt; S 이고 2R &gt; T + S
+          </p>
+        </div>
+
+        <hr class="divider" style="margin: 2px 0;" />
+
+        <div>
+          <strong style="font-size: 0.85rem; display: block; margin-bottom: 8px;">참가 전략</strong>
+          <div class="checkbox-list" id="strategyList"></div>
+        </div>
+
+        <button class="btn btn-primary" id="runBtn" type="button">토너먼트 다시 실행</button>
+      </aside>
+
+      <div class="stack">
+        <div class="insight" id="insightBox">
+          <strong>실험 팁:</strong> 먼저 기본값(노이즈 0%)으로 실행한 뒤, 노이즈를 <strong>5~10%</strong>로 올려보세요.
+          한 번의 오해로 영원히 보복하는 <code>원한형</code>과 <code>팃포탯</code>이 무너지고,
+          <code>관대한 팃포탯</code>이나 <code>용서하는 팃포탯</code>이 치고 올라오는 걸 볼 수 있습니다.
+        </div>
+
+        <section class="card">
+          <div class="card-title">
+            <span>라운드로빈 순위표</span>
+            <span class="badge badge-neutral" id="matchSummary">—</span>
+          </div>
+          <p class="card-subtitle">모든 참가 전략이 자기 자신을 포함해 서로 1회씩 맞붙은 평균 결과입니다.</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>순위</th>
+                  <th>전략</th>
+                  <th class="num">라운드당 평균</th>
+                  <th class="num">총점</th>
+                  <th class="num">협력률</th>
+                  <th style="width: 140px;">상대 점수</th>
+                </tr>
+              </thead>
+              <tbody id="rankingBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-title">
+            <span>1:1 대결 히트맵 (행 전략의 라운드당 평균 점수)</span>
+            <span class="soft" style="font-size: 0.78rem; font-weight: 500;">칸을 클릭하면 수순 로그를 볼 수 있어요</span>
+          </div>
+          <div class="table-wrap" id="heatmapWrap"></div>
+          <div class="card-subtle" id="matchDetail" style="margin-top: 14px; display: none;"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-title">
+            <span>세대별 진화 시뮬레이션 (리플리케이터 다이나믹스)</span>
+            <span class="badge badge-teal">점유율 변화</span>
+          </div>
+          <p class="card-subtitle">
+            같은 비율로 출발한 뒤, 매 세대 높은 점수를 얻은 전략이 더 많이 번식합니다.
+          </p>
+          <div class="chart-box" id="evoChart"></div>
+          <div class="row" id="evoLegend" style="margin-top: 10px;"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <script src="common.js"></script>
+  <script>
+    renderNav('game');
+
+    const STRATEGIES = [
+      {
+        id: 'tft',
+        name: '팃포탯 (TFT)',
+        color: '#2c4c7e',
+        desc: '첫 수는 협력, 이후 상대의 직전 행동을 그대로 복제',
+        play: (my, opp) => (opp.length === 0 ? 'C' : opp[opp.length - 1]),
+      },
+      {
+        id: 'tf2t',
+        name: '용서하는 TFT',
+        color: '#1d7a6e',
+        desc: '상대가 연속 2번 배신할 때만 배신으로 응수',
+        play: (my, opp) =>
+          opp.length >= 2 && opp[opp.length - 1] === 'D' && opp[opp.length - 2] === 'D'
+            ? 'D'
+            : 'C',
+      },
+      {
+        id: 'gtft',
+        name: '관대한 TFT',
+        color: '#0f9d8a',
+        desc: 'TFT지만 상대가 배신해도 30% 확률로 용서하고 협력',
+        play: (my, opp) => {
+          if (opp.length === 0) return 'C';
+          if (opp[opp.length - 1] === 'C') return 'C';
+          return Math.random() < 0.3 ? 'C' : 'D';
+        },
+      },
+      {
+        id: 'pavlov',
+        name: '파블로프 (WSLS)',
+        color: '#5a468c',
+        desc: '직전 결과가 좋았으면 유지(C+C, D+C), 나빴으면 전환',
+        play: (my, opp) => {
+          if (my.length === 0) return 'C';
+          const lastMe = my[my.length - 1];
+          const lastOp = opp[opp.length - 1];
+          const win = (lastMe === 'C' && lastOp === 'C') || (lastMe === 'D' && lastOp === 'C');
+          return win ? lastMe : lastMe === 'C' ? 'D' : 'C';
+        },
+      },
+      {
+        id: 'grim',
+        name: '원한형 (Grim)',
+        color: '#b4690e',
+        desc: '처음엔 협력하다 한 번이라도 배신당하면 끝까지 배신',
+        play: (my, opp) => (opp.includes('D') ? 'D' : 'C'),
+      },
+      {
+        id: 'always_c',
+        name: '항상 협력',
+        color: '#6b8e23',
+        desc: '상대가 무엇을 하든 무조건 협력',
+        play: () => 'C',
+      },
+      {
+        id: 'always_d',
+        name: '항상 배신',
+        color: '#b83b4a',
+        desc: '상대가 무엇을 하든 무조건 배신',
+        play: () => 'D',
+      },
+      {
+        id: 'random',
+        name: '랜덤 (50:50)',
+        color: '#7a7a88',
+        desc: '매 라운드 동전 던지기로 협력 또는 배신 결정',
+        play: () => (Math.random() < 0.5 ? 'C' : 'D'),
+      },
+    ];
+
+    const strategyListEl = document.getElementById('strategyList');
+    STRATEGIES.forEach((s) => {
+      const label = document.createElement('label');
+      label.className = 'checkbox-item';
+      label.innerHTML = `
+        <input type="checkbox" value="${s.id}" checked />
+        <div>
+          <strong style="display:flex;align-items:center;gap:6px;">
+            <span style="width:9px;height:9px;border-radius:50%;background:${s.color};display:inline-block;"></span>
+            ${s.name}
+          </strong>
+          <small>${s.desc}</small>
+        </div>
+      `;
+      strategyListEl.appendChild(label);
+    });
+
+    const roundsEl = document.getElementById('rounds');
+    const noiseEl = document.getElementById('noise');
+    const gensEl = document.getElementById('gens');
+    const payREl = document.getElementById('payR');
+    const payTEl = document.getElementById('payT');
+    const payPEl = document.getElementById('payP');
+    const paySEl = document.getElementById('payS');
+
+    function syncLabels() {
+      document.getElementById('roundsVal').textContent = roundsEl.value;
+      document.getElementById('noiseVal').textContent = noiseEl.value + '%';
+      document.getElementById('gensVal').textContent = gensEl.value;
+    }
+
+    [roundsEl, noiseEl, gensEl].forEach((el) => {
+      el.addEventListener('input', syncLabels);
+      el.addEventListener('change', runTournament);
+    });
+    [payREl, payTEl, payPEl, paySEl].forEach((el) => el.addEventListener('change', runTournament));
+    strategyListEl.addEventListener('change', runTournament);
+    document.getElementById('runBtn').addEventListener('click', runTournament);
+    document.getElementById('resetPayoffBtn').addEventListener('click', () => {
+      payREl.value = 3;
+      payTEl.value = 5;
+      payPEl.value = 1;
+      paySEl.value = 0;
+      runTournament();
+    });
+
+    function getPayoff(a, b, p) {
+      if (a === 'C' && b === 'C') return [p.R, p.R];
+      if (a === 'C' && b === 'D') return [p.S, p.T];
+      if (a === 'D' && b === 'C') return [p.T, p.S];
+      return [p.P, p.P];
+    }
+
+    function flip(move) {
+      return move === 'C' ? 'D' : 'C';
+    }
+
+    function playMatch(sA, sB, rounds, noiseProb, payoff) {
+      const histA = [];
+      const histB = [];
+      let scoreA = 0;
+      let scoreB = 0;
+      let coopA = 0;
+      let coopB = 0;
+
+      for (let r = 0; r < rounds; r++) {
+        let mA = sA.play(histA, histB);
+        let mB = sB.play(histB, histA);
+        if (noiseProb > 0) {
+          if (Math.random() < noiseProb) mA = flip(mA);
+          if (Math.random() < noiseProb) mB = flip(mB);
+        }
+        histA.push(mA);
+        histB.push(mB);
+        if (mA === 'C') coopA++;
+        if (mB === 'C') coopB++;
+        const [pA, pB] = getPayoff(mA, mB, payoff);
+        scoreA += pA;
+        scoreB += pB;
+      }
+
+      return { scoreA, scoreB, coopA, coopB, histA, histB };
+    }
+
+    function runTournament() {
+      syncLabels();
+      const rounds = Number(roundsEl.value);
+      const noiseProb = Number(noiseEl.value) / 100;
+      const gens = Number(gensEl.value);
+      const payoff = {
+        R: Number(payREl.value),
+        T: Number(payTEl.value),
+        P: Number(payPEl.value),
+        S: Number(paySEl.value),
+      };
+
+      const selectedIds = Array.from(
+        strategyListEl.querySelectorAll('input:checked')
+      ).map((i) => i.value);
+      const active = STRATEGIES.filter((s) => selectedIds.includes(s.id));
+
+      if (active.length < 2) {
+        toast('최소 2개 이상의 전략을 선택해주세요.');
+        return;
+      }
+
+      const n = active.length;
+      const avgMatrix = Array.from({ length: n }, () => Array(n).fill(0));
+      const matchLogs = Array.from({ length: n }, () => Array(n).fill(null));
+      const totals = Array(n).fill(0);
+      const coops = Array(n).fill(0);
+
+      for (let i = 0; i < n; i++) {
+        for (let j = i; j < n; j++) {
+          const res = playMatch(active[i], active[j], rounds, noiseProb, payoff);
+          if (i === j) {
+            const selfAvg = (res.scoreA + res.scoreB) / (2 * rounds);
+            avgMatrix[i][i] = selfAvg;
+            totals[i] += (res.scoreA + res.scoreB) / 2;
+            coops[i] += (res.coopA + res.coopB) / (2 * rounds);
+            matchLogs[i][i] = {
+              a: active[i],
+              b: active[j],
+              ...res,
+              avgA: res.scoreA / rounds,
+              avgB: res.scoreB / rounds,
+            };
+          } else {
+            avgMatrix[i][j] = res.scoreA / rounds;
+            avgMatrix[j][i] = res.scoreB / rounds;
+            totals[i] += res.scoreA;
+            totals[j] += res.scoreB;
+            coops[i] += res.coopA / rounds;
+            coops[j] += res.coopB / rounds;
+            matchLogs[i][j] = {
+              a: active[i],
+              b: active[j],
+              histA: res.histA,
+              histB: res.histB,
+              scoreA: res.scoreA,
+              scoreB: res.scoreB,
+              avgA: res.scoreA / rounds,
+              avgB: res.scoreB / rounds,
+            };
+            matchLogs[j][i] = {
+              a: active[j],
+              b: active[i],
+              histA: res.histB,
+              histB: res.histA,
+              scoreA: res.scoreB,
+              scoreB: res.scoreA,
+              avgA: res.scoreB / rounds,
+              avgB: res.scoreA / rounds,
+            };
+          }
+        }
+      }
+
+      document.getElementById('matchSummary').textContent = `${n}개 전략 · ${rounds}라운드 · 노이즈 ${noiseEl.value}%`;
+
+      const ranking = active
+        .map((s, idx) => ({
+          ...s,
+          idx,
+          total: totals[idx],
+          avgRound: totals[idx] / (n * rounds),
+          coopRate: coops[idx] / n,
+        }))
+        .sort((a, b) => b.total - a.total);
+
+      const maxAvg = Math.max(...ranking.map((r) => r.avgRound), 0.01);
+      const minAvg = Math.min(...ranking.map((r) => r.avgRound), 0);
+      const range = Math.max(maxAvg - minAvg, 0.01);
+
+      const tbody = document.getElementById('rankingBody');
+      tbody.innerHTML = ranking
+        .map((r, pos) => {
+          const pct = Math.max(4, Math.round(((r.avgRound - minAvg) / range) * 100));
+          return `
+            <tr>
+              <td><strong>#${pos + 1}</strong></td>
+              <td>
+                <span style="display:inline-flex;align-items:center;gap:7px;">
+                  <span style="width:10px;height:10px;border-radius:50%;background:${r.color};"></span>
+                  <strong>${r.name}</strong>
+                </span>
+              </td>
+              <td class="num"><strong>${r.avgRound.toFixed(2)}</strong></td>
+              <td class="num">${Math.round(r.total)}</td>
+              <td class="num">${Math.round(r.coopRate * 100)}%</td>
+              <td>
+                <div class="bar-track">
+                  <div class="bar-fill" style="width:${pct}%;background:${r.color};"></div>
+                </div>
+              </td>
+            </tr>
+          `;
+        })
+        .join('');
+
+      // Heatmap
+      const allVals = avgMatrix.flat();
+      const hmMin = Math.min(...allVals);
+      const hmMax = Math.max(...allVals);
+      const hmSpan = Math.max(hmMax - hmMin, 0.01);
+
+      function cellColor(val) {
+        const t = (val - hmMin) / hmSpan;
+        const h = 10 + t * 155; // rose -> amber -> teal
+        const l = 93 - t * 22;
+        return `hsl(${h.toFixed(0)}, 52%, ${l.toFixed(0)}%)`;
+      }
+
+      const heatmapWrap = document.getElementById('heatmapWrap');
+      let html = '<table><thead><tr><th>행 \\ 열</th>';
+      active.forEach((s) => {
+        html += `<th style="text-align:center;font-size:0.73rem;">${s.name.split(' ')[0]}</th>`;
+      });
+      html += '</tr></thead><tbody>';
+      for (let i = 0; i < n; i++) {
+        html += `<tr><th style="white-space:nowrap;">${active[i].name}</th>`;
+        for (let j = 0; j < n; j++) {
+          const val = avgMatrix[i][j];
+          html += `<td class="hm-cell" data-i="${i}" data-j="${j}" style="background:${cellColor(val)};">${val.toFixed(2)}</td>`;
+        }
+        html += '</tr>';
+      }
+      html += '</tbody></table>';
+      heatmapWrap.innerHTML = html;
+
+      heatmapWrap.querySelectorAll('.hm-cell').forEach((cell) => {
+        cell.addEventListener('click', () => {
+          const log = matchLogs[Number(cell.dataset.i)][Number(cell.dataset.j)];
+          const detail = document.getElementById('matchDetail');
+          detail.style.display = 'block';
+          const stripA = log.histA
+            .map((m) => `<span class="move-dot move-${m}" title="${m === 'C' ? '협력' : '배신'}"></span>`)
+            .join('');
+          const stripB = log.histB
+            .map((m) => `<span class="move-dot move-${m}" title="${m === 'C' ? '협력' : '배신'}"></span>`)
+            .join('');
+          detail.innerHTML = `
+            <div class="row-between" style="margin-bottom:8px;">
+              <strong>${log.a.name} vs ${log.b.name}</strong>
+              <span class="mono">${Math.round(log.scoreA)}점 (${log.avgA.toFixed(2)}/판) : ${Math.round(log.scoreB)}점 (${log.avgB.toFixed(2)}/판)</span>
+            </div>
+            <div class="stack" style="gap:6px;">
+              <div style="display:flex;align-items:center;gap:10px;">
+                <span style="width:110px;font-size:0.78rem;font-weight:600;">${log.a.name.split(' ')[0]}</span>
+                <div class="move-strip">${stripA}</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;">
+                <span style="width:110px;font-size:0.78rem;font-weight:600;">${log.b.name.split(' ')[0]}</span>
+                <div class="move-strip">${stripB}</div>
+              </div>
+              <div class="soft" style="font-size:0.74rem;margin-top:2px;">
+                <span class="move-dot move-C" style="vertical-align:middle;"></span> 협력(C) &nbsp;
+                <span class="move-dot move-D" style="vertical-align:middle;"></span> 배신(D)
+              </div>
+            </div>
+          `;
+        });
+      });
+
+      // Evolutionary simulation (replicator dynamics shifted to stay non-negative)
+      const shift = Math.max(0, -hmMin + 0.01);
+      let pop = Array(n).fill(1 / n);
+      const history = [pop.slice()];
+      for (let g = 0; g < gens; g++) {
+        const fitness = Array(n).fill(0);
+        let avgFit = 0;
+        for (let i = 0; i < n; i++) {
+          let f = 0;
+          for (let j = 0; j < n; j++) {
+            f += pop[j] * (avgMatrix[i][j] + shift);
+          }
+          fitness[i] = f;
+          avgFit += pop[i] * f;
+        }
+        if (avgFit <= 0) break;
+        const nextPop = pop.map((p, i) => (p * fitness[i]) / avgFit);
+        const sum = nextPop.reduce((a, b) => a + b, 0);
+        pop = nextPop.map((p) => p / sum);
+        history.push(pop.slice());
+      }
+
+      renderEvoChart(history, active);
+
+      const finalWinner = active
+        .map((s, i) => ({ name: s.name, share: pop[i] }))
+        .sort((a, b) => b.share - a.share)[0];
+      document.getElementById('insightBox').innerHTML = `
+        <strong>이번 실험 결과 관찰:</strong>
+        라운드로빈 1위는 <strong>${ranking[0].name}</strong> (라운드당 ${ranking[0].avgRound.toFixed(2)}점, 협력률 ${Math.round(ranking[0].coopRate * 100)}%)이고,
+        ${gens}세대 진화 후 가장 큰 비중을 차지한 전략은 <strong>${finalWinner.name}</strong> (${Math.round(finalWinner.share * 100)}%)입니다.
+        ${noiseProb > 0 ? '노이즈가 있을 때 용서 기능이 없는 전략이 얼마나 취약한지 진화 그래프에서 확인해보세요.' : '노이즈를 5~10%로 올리면 1위가 어떻게 바뀌는지 바로 비교해보세요.'}
+      `;
+    }
+
+    function renderEvoChart(history, active) {
+      const box = document.getElementById('evoChart');
+      const W = 720;
+      const H = 260;
+      const pad = { top: 18, right: 20, bottom: 34, left: 46 };
+      const cw = W - pad.left - pad.right;
+      const ch = H - pad.top - pad.bottom;
+      const gens = history.length - 1;
+
+      const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}` });
+
+      [0, 0.25, 0.5, 0.75, 1].forEach((tick) => {
+        const y = pad.top + ch * (1 - tick);
+        svg.appendChild(
+          svgEl('line', {
+            x1: pad.left,
+            y1: y,
+            x2: W - pad.right,
+            y2: y,
+            stroke: '#e8e5dd',
+            'stroke-width': 1,
+          })
+        );
+        svg.appendChild(
+          svgEl(
+            'text',
+            { x: pad.left - 8, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: '#757582' },
+            `${Math.round(tick * 100)}%`
+          )
+        );
+      });
+
+      const xStep = Math.max(1, Math.round(gens / 5));
+      for (let g = 0; g <= gens; g += xStep) {
+        const x = pad.left + (g / Math.max(1, gens)) * cw;
+        svg.appendChild(
+          svgEl(
+            'text',
+            { x, y: H - 10, 'text-anchor': 'middle', 'font-size': 11, fill: '#757582' },
+            `${g}세대`
+          )
+        );
+      }
+
+      active.forEach((s, i) => {
+        const pts = history
+          .map((row, g) => {
+            const x = pad.left + (g / Math.max(1, gens)) * cw;
+            const y = pad.top + ch * (1 - row[i]);
+            return `${x.toFixed(1)},${y.toFixed(1)}`;
+          })
+          .join(' ');
+        svg.appendChild(
+          svgEl('polyline', {
+            points: pts,
+            fill: 'none',
+            stroke: s.color,
+            'stroke-width': 2.5,
+            'stroke-linejoin': 'round',
+            'stroke-linecap': 'round',
+          })
+        );
+      });
+
+      box.innerHTML = '';
+      box.appendChild(svg);
+
+      const finalRow = history[history.length - 1];
+      document.getElementById('evoLegend').innerHTML = active
+        .map(
+          (s, i) => `
+          <span class="badge badge-neutral" style="gap:6px;">
+            <span style="width:9px;height:9px;border-radius:50%;background:${s.color};"></span>
+            ${s.name} <strong>${Math.round(finalRow[i] * 100)}%</strong>
+          </span>
+        `
+        )
+        .join('');
+    }
+
+    runTournament();
+  </script>
+</body>
+</html>
